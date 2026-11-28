@@ -123,11 +123,16 @@ run summary which pages got the micro-touch versus the full pass.
 
 ## Step 0 — Start the run
 
+**Call through `scripts/team-api.sh`, not raw `curl`** (ticket #24792 / split #24822). Vercel's own
+edge-layer Security Checkpoint intermittently intercepts a server-to-server call before it ever
+reaches this app — run 2259 (2026-11-28) got a 403 challenge HTML page instead of JSON on the very
+first `op:'start'` call, roughly 3 of 10 tries that run. The script detects a non-JSON body (this
+app never answers with one, success or refusal alike) and retries with backoff automatically; a
+raw `curl` call has none of that and either aborts the run or has to hand-roll a retry inline, as
+run 2259 did.
+
 ```bash
-curl -s -X POST "$BASE_URL/api/homepage-team/run" \
-  -H "x-team-secret: $HOMEPAGE_TEAM_TOKEN" \
-  -H "content-type: application/json" \
-  -d '{"op":"start","runType":"merchandise"}'
+bash scripts/team-api.sh POST homepage-team/run '{"op":"start","runType":"merchandise"}'
 # → { "id": 123 }
 ```
 
@@ -136,9 +141,8 @@ Capture `id` (call it `$RUN_ID`). Use it on every `/event` and `/run update` bel
 **Immediately post one cheap event before the expensive cold-start reads begin** (#23942):
 
 ```bash
-curl -s -X POST "$BASE_URL/api/homepage-team/event" \
-  -H "x-team-secret: $HOMEPAGE_TEAM_TOKEN" -H "content-type: application/json" \
-  -d '{"runId":'"$RUN_ID"',"eventType":"step","phase":"cold-start-reads","agentRole":"homepage-orchestrator","summary":"cold-start-reads"}'
+bash scripts/team-api.sh POST homepage-team/event \
+  '{"runId":'"$RUN_ID"',"eventType":"step","phase":"cold-start-reads","agentRole":"homepage-orchestrator","summary":"cold-start-reads"}'
 ```
 
 Runs #1998 and #2139 each died with `current_phase` stuck at the generic `run-start` default and

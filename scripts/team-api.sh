@@ -30,6 +30,21 @@
 # (the response body is still printed on 4, because the API answers refusals
 # like `{"ok":false,"reason":"over_run_cap"}` with a non-2xx and the routine
 # needs to read the reason to skip honestly).
+#
+# Retry-on-checkpoint (ticket #24792 / split #24822). Vercel's own edge-layer
+# Security Checkpoint intermittently intercepts a server-to-server call before
+# it ever reaches this app (run 2259, 2026-11-28: a POST team/run {op:start}
+# got a 403 challenge HTML page instead of JSON, roughly 3 of 10 tries). This
+# app never answers any call with a non-JSON body, success or refusal alike
+# (see the exit-code comment above: even an `{"ok":false,...}` refusal is
+# JSON), so "the body did not parse as JSON" is a clean, Vercel-markup-proof
+# signal that the edge layer answered instead of the app — and because that
+# means the request never reached app logic, retrying is always safe, even
+# for a non-idempotent op like `start`: the blocked attempt created nothing.
+# A real application answer, including a 4xx refusal, is valid JSON and is
+# never retried here.
+MAX_CHECKPOINT_RETRIES="${TEAM_API_MAX_CHECKPOINT_RETRIES:-4}"
+CHECKPOINT_RETRY_BASE_SECONDS="${TEAM_API_CHECKPOINT_RETRY_BASE_SECONDS:-1}"
 
 set -euo pipefail
 
@@ -87,25 +102,51 @@ cleanup() {
 }
 trap cleanup EXIT
 
-status=0
 if [ "$method" = "POST" ]; then
   # The body goes through a temp file rather than an argv string so a large or
   # quote-heavy JSON payload cannot be mangled by shell re-quoting. It holds no
   # secret; only the header does, and that goes over stdin below.
   body_file="$(mktemp)"
   printf '%s' "${payload:-\{\}}" > "$body_file"
-  http=$(printf 'header = "x-team-secret: %s"\n' "$TOKEN" | curl -sS \
-    --config - \
-    -X POST "$url" \
-    -H 'content-type: application/json' \
-    --data-binary "@$body_file" \
-    -o "$out_file" -w '%{http_code}') || status=$?
-else
-  http=$(printf 'header = "x-team-secret: %s"\n' "$TOKEN" | curl -sS \
-    --config - \
-    "$url" \
-    -o "$out_file" -w '%{http_code}') || status=$?
 fi
+
+attempt=0
+status=0
+while :; do
+  if [ "$method" = "POST" ]; then
+    http=$(printf 'header = "x-team-secret: %s"\n' "$TOKEN" | curl -sS \
+      --config - \
+      -X POST "$url" \
+      -H 'content-type: application/json' \
+      --data-binary "@$body_file" \
+      -o "$out_file" -w '%{http_code}') || status=$?
+  else
+    http=$(printf 'header = "x-team-secret: %s"\n' "$TOKEN" | curl -sS \
+      --config - \
+      "$url" \
+      -o "$out_file" -w '%{http_code}') || status=$?
+  fi
+
+  # Retry-on-checkpoint: this app never answers with a non-JSON body (see the
+  # comment above), so a body that fails to parse as JSON on an otherwise-
+  # successful curl means the edge layer answered instead of the app, and the
+  # request never reached app logic — safe to retry even for a non-idempotent
+  # op. A real application answer, including a 4xx refusal, is always valid
+  # JSON and falls through without retrying.
+  if [ "$status" -eq 0 ] && ! jq empty < "$out_file" >/dev/null 2>&1; then
+    if [ "$attempt" -lt "$MAX_CHECKPOINT_RETRIES" ]; then
+      sleep_for=$(( CHECKPOINT_RETRY_BASE_SECONDS * (2 ** attempt) ))
+      echo "team-api: non-JSON response (http $http), likely the Vercel Security Checkpoint;" \
+           "retrying in ${sleep_for}s (attempt $((attempt + 1))/$MAX_CHECKPOINT_RETRIES)" >&2
+      sleep "$sleep_for"
+      attempt=$((attempt + 1))
+      status=0
+      continue
+    fi
+    echo "team-api: still non-JSON after $MAX_CHECKPOINT_RETRIES retries; giving up" >&2
+  fi
+  break
+done
 
 # Always emit the body: the API answers refusals with a non-2xx AND a reason,
 # and a routine that cannot read the reason cannot skip honestly.
