@@ -217,6 +217,47 @@ export function scoreSocialCandidates(
   }))
 }
 
+/**
+ * Verify each scored candidate actually resolves on the Storefront API and
+ * backfill its `castTarget` from the same source, `getDealByHandle`
+ * (ticket #24819). The Admin GraphQL pool this file scores from can carry a
+ * handle that is `status:active` with real inventory in Admin's view but
+ * still 404s on the Storefront/headless channel (not yet published there);
+ * `scoreSocialCandidates` has no way to see that, and a caller trusting its
+ * output burns a generation-and-vision-gate cycle discovering it. Likewise,
+ * `scoreSocialCandidates` always stamps `castTarget: null` (it never fetches
+ * a deal), which reads as "no cast_target data exists" when in fact the
+ * metafield is populated for every handle that genuinely resolves.
+ *
+ * Walks the already-ordered pool in score order and stops once `limit`
+ * verified candidates are collected, so a handful of unresolvable handles
+ * deep in the pool never shrinks the count a caller asked for. A candidate
+ * that does not resolve — a real 404, or the lookup throwing/timing out,
+ * which this treats the same as "not resolvable" (the conservative side for
+ * a data-quality filter, unlike the publish gate's own stock-unverifiable
+ * check, which blocks rather than silently excludes) — is dropped outright,
+ * never merely scored lower.
+ */
+export async function verifyAndEnrichCandidates(
+  ordered: SocialCandidate[],
+  limit: number,
+  deps: { getDeal: (handle: string) => Promise<{ castTarget?: string | null | undefined } | null> },
+): Promise<SocialCandidate[]> {
+  const out: SocialCandidate[] = []
+  for (const c of ordered) {
+    if (out.length >= limit) break
+    let deal: { castTarget?: string | null | undefined } | null
+    try {
+      deal = await deps.getDeal(c.handle)
+    } catch {
+      deal = null
+    }
+    if (!deal) continue
+    out.push({ ...c, castTarget: deal.castTarget ?? null })
+  }
+  return out
+}
+
 // --- Live wrapper -----------------------------------------------------
 
 export interface GetSocialCandidatesInput {
@@ -420,12 +461,19 @@ export async function getSocialCandidates(input: GetSocialCandidatesInput): Prom
     }
   })
 
-  return scoreSocialCandidates(raw, {
+  const limit = input.limit ?? DEFAULT_LIMIT
+  // Score the FULL pool, unsliced (limit: raw.length), so verification below
+  // can walk past an unresolvable handle without starving the caller of the
+  // count it asked for; the real limit is enforced by verifyAndEnrichCandidates.
+  const ordered = scoreSocialCandidates(raw, {
     platform: input.platform,
     ...(input.cooldownDays !== undefined ? { cooldownDays: input.cooldownDays } : {}),
     ...(input.newWithinDays !== undefined ? { newWithinDays: input.newWithinDays } : {}),
-    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    limit: raw.length,
     ...(input.productType !== undefined ? { productType: input.productType } : {}),
     recentProductTypes,
   })
+
+  const { getDealByHandle } = await import('./shopify.server')
+  return verifyAndEnrichCandidates(ordered, limit, { getDeal: getDealByHandle })
 }
