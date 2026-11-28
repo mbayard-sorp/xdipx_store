@@ -9,7 +9,9 @@ import { describe, expect, it } from 'vitest'
 import {
   isInstagramEligibleCategory,
   scoreSocialCandidates,
+  verifyAndEnrichCandidates,
   type RawSocialCandidate,
+  type SocialCandidate,
 } from '~/lib/social-candidates.server'
 
 const NOW = new Date('2026-10-01T12:00:00.000Z')
@@ -183,5 +185,73 @@ describe('scoreSocialCandidates — output shape', () => {
       castTarget: null,
     })
     expect(result!.reason).toContain('never posted')
+  })
+})
+
+// Ticket #24819: two independently confirmed data defects in the live
+// candidate pool — (1) a handle that is status:active/in-stock per the Admin
+// GraphQL pool but 404s on the Storefront API (not published to the
+// headless channel), and (2) castTarget always reading null because
+// scoreSocialCandidates never fetches a deal. Both are fixed downstream of
+// scoring, by resolving each ordered candidate's handle through the same
+// source the publish gate itself trusts, getDealByHandle.
+describe('verifyAndEnrichCandidates (#24819)', () => {
+  function scored(handle: string): SocialCandidate {
+    return {
+      handle, productId: `gid://shopify/Product/${handle}`, title: handle, vendor: 'Acme',
+      productType: 'Wand Massager', publishedAt: null, isNewArrival: false, inventory: 10,
+      lastFeaturedAt: null, posts30d: 0, bareRefUrl: null, castTarget: null, reason: 'in pool',
+    }
+  }
+
+  it('backfills castTarget from the same source getDealByHandle reads', async () => {
+    const getDeal = async () => ({ castTarget: 'female' })
+    const result = await verifyAndEnrichCandidates([scored('dame-fin')], 20, { getDeal })
+    expect(result).toHaveLength(1)
+    expect(result[0]!.castTarget).toBe('female')
+  })
+
+  it('excludes a candidate whose handle does not resolve (a real 404)', async () => {
+    const getDeal = async (handle: string) => (handle === 'ghost-handle' ? null : { castTarget: 'universal' })
+    const result = await verifyAndEnrichCandidates(
+      [scored('ghost-handle'), scored('real-handle')], 20, { getDeal },
+    )
+    expect(result.map(r => r.handle)).toEqual(['real-handle'])
+    expect(result[0]!.castTarget).toBe('universal')
+  })
+
+  it('excludes a candidate whose lookup throws (cannot tell, treated as not-resolvable)', async () => {
+    const getDeal = async (handle: string) => {
+      if (handle === 'flaky-handle') throw new Error('storefront timeout')
+      return { castTarget: 'universal' }
+    }
+    const result = await verifyAndEnrichCandidates(
+      [scored('flaky-handle'), scored('real-handle')], 20, { getDeal },
+    )
+    expect(result.map(r => r.handle)).toEqual(['real-handle'])
+  })
+
+  it('does not let an unresolvable handle shrink the caller-requested count', async () => {
+    const getDeal = async (handle: string) => (handle === 'bad' ? null : { castTarget: 'universal' })
+    const result = await verifyAndEnrichCandidates(
+      [scored('bad'), scored('good-1'), scored('good-2')], 2, { getDeal },
+    )
+    expect(result.map(r => r.handle)).toEqual(['good-1', 'good-2'])
+  })
+
+  it('stops once it has collected the requested limit, without resolving the rest', async () => {
+    const calls: string[] = []
+    const getDeal = async (handle: string) => { calls.push(handle); return { castTarget: 'universal' } }
+    const result = await verifyAndEnrichCandidates(
+      [scored('a'), scored('b'), scored('c')], 2, { getDeal },
+    )
+    expect(result.map(r => r.handle)).toEqual(['a', 'b'])
+    expect(calls).toEqual(['a', 'b'])
+  })
+
+  it('a deal with no castTarget metafield backfills null, not the stale pool value', async () => {
+    const getDeal = async () => ({})
+    const result = await verifyAndEnrichCandidates([scored('no-cast')], 20, { getDeal })
+    expect(result[0]!.castTarget).toBeNull()
   })
 })
