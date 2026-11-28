@@ -146,6 +146,7 @@ import {
 } from '~/lib/team.server'
 import { SOCIAL_PLATFORMS, SOCIAL_REVIEW_STATUSES } from '~/lib/team-keys'
 import { parseVoiceGateVerdict } from '~/lib/social-voice-gate.server'
+import { pairingPresenceSatisfied } from '~/lib/social-publish-gate.server'
 import { applyPublishGateVerdict, parsePublishGateVerdict, reworkSocialPost, parseReworkInput, markStaleSocialPostRejected } from '~/lib/social-publish-approve.server'
 import { captureSocialEngagement, captureInstagramAccount, rankBySaves } from '~/lib/social-engagement.server'
 import { getSocialMixReport, formatSocialMixReportLines } from '~/lib/social-mix-report.server'
@@ -231,6 +232,37 @@ export async function action({ request }: ActionFunctionArgs) {
         'imagery-owner-notes.md entry 4; format in .claude/agents/episode-writer.md <stills_story_line>)',
         { status: 400 },
       )
+    }
+    // Fail-closed pairing-presence requirement (ticket #24818, second
+    // recurrence of rows 599/610). A toy-category draft that reaches
+    // op:'draft' with no lube keyword and no pairingNoneReason is guaranteed
+    // to BLOCK at the independent pre-publish gate's pairing-missing check
+    // (social-publish-gate.server.ts) after a full gate cycle (image reuse, a
+    // brief fetch) already ran. Refuse it here instead, using the gate's own
+    // exported `pairingPresenceSatisfied` predicate so the two checks can
+    // never disagree. Scoped to Instagram/X like the story-line and alt-text
+    // checks above, and skipped when no shopifyProductId is given — nothing
+    // to look a type dial up for.
+    if ((b['platform'] === 'instagram' || b['platform'] === 'x') &&
+        typeof b['shopifyProductId'] === 'string' && b['shopifyProductId'].length > 0) {
+      const { getDealByShopifyId } = await import('~/lib/shopify.server')
+      let typeDial: string | null = null
+      try {
+        const deal = await getDealByShopifyId(b['shopifyProductId'])
+        typeDial = deal?.productTypeDial ?? null
+      } catch {
+        typeDial = null
+      }
+      const pairingNoneReason = typeof b['pairingNoneReason'] === 'string' ? b['pairingNoneReason'] : undefined
+      if (!pairingPresenceSatisfied(typeDial, b['tweetText'], pairingNoneReason)) {
+        return new Response(
+          `Bad Request: this product is a ${typeDial} toy; tweetText names no compatible lubricant and no ` +
+          'pairingNoneReason was supplied (routine-social-daily.md pairing-presence self-check; mirrors the ' +
+          "pre-publish gate's pairing-missing check). Name a compatible lube in the caption, or supply " +
+          'pairingNoneReason stating why none applies.',
+          { status: 400 },
+        )
+      }
     }
     const posterUrl = typeof b['posterUrl'] === 'string' ? b['posterUrl'] : undefined
     // Fail-closed library-membership requirement (#11311): see the op header

@@ -30,6 +30,16 @@ vi.mock('~/lib/social-asset-library.server', () => ({
   tryMarkPickedByUrls: tryMarkPickedMock,
 }))
 
+// Ticket #24818: the pairing-presence preflight resolves a draft's
+// shopifyProductId to its xdipx.product_type_dial via a dynamic import of
+// shopify.server. Defaults to "no deal found" (null) so every pre-existing
+// test above (none of which cares about this check) keeps passing; the
+// dedicated describe block below sets a productTypeDial per case.
+const getDealByShopifyIdMock = vi.hoisted(() => vi.fn().mockResolvedValue(null))
+vi.mock('~/lib/shopify.server', () => ({
+  getDealByShopifyId: getDealByShopifyIdMock,
+}))
+
 vi.mock('~/lib/team.server', () => ({
   assertTeamAuth: vi.fn(),
   createDraftSocialPost: createDraftMock,
@@ -84,6 +94,7 @@ beforeEach(() => {
   createDraftMock.mockResolvedValue({ id: 42, deduped: false })
   isLibraryMemberMock.mockResolvedValue(true)
   tryMarkPickedMock.mockResolvedValue(undefined)
+  getDealByShopifyIdMock.mockResolvedValue(null)
 })
 
 describe('draft op — X media preflight', () => {
@@ -276,6 +287,98 @@ describe('draft op — Writers Room story-line preflight exempts no-cast rows (t
     const res = await post({
       op: 'draft', platform: 'x', tweetText: 'New-in caption', voiceGate, mediaUrls: cardMedia, altText,
       shopifyProductId: 'gid://shopify/Product/1', postType: 'new_in',
+    })
+    expect(res.status).toBe(200)
+    expect(createDraftMock).toHaveBeenCalled()
+  })
+})
+
+// Ticket #24818 (second recurrence of rows 599/610): a toy-category draft
+// with no lube keyword and no pairingNoneReason used to reach op:'draft'
+// successfully, burn a full publish-gate cycle, and only then BLOCK on
+// pairing-missing. Refusing it here mirrors the gate's own
+// `pairingPresenceSatisfied` predicate (social-publish-gate.server.ts).
+describe('draft op — pairing-presence preflight (ticket #24818)', () => {
+  const igMedia = ['https://cdn.shopify.com/files/ig-scene.jpg']
+  const altText = 'A cast member holds the toy in warm light.'
+
+  it('rejects a toy-category Instagram draft with no lube mention and no pairingNoneReason', async () => {
+    getDealByShopifyIdMock.mockResolvedValue({ productTypeDial: 'vibrator' })
+    const res = await post({
+      op: 'draft', platform: 'instagram', tweetText: 'A caption naming no compatible item', voiceGate,
+      mediaUrls: igMedia, altText, shopifyProductId: 'gid://shopify/Product/1',
+    })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toMatch(/pairing|lubricant/i)
+    expect(createDraftMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects the same shape on X', async () => {
+    getDealByShopifyIdMock.mockResolvedValue({ productTypeDial: 'dildo' })
+    const res = await post({
+      op: 'draft', platform: 'x', tweetText: 'A caption naming no compatible item', voiceGate,
+      mediaUrls: igMedia, altText, shopifyProductId: 'gid://shopify/Product/1',
+    })
+    expect(res.status).toBe(400)
+    expect(createDraftMock).not.toHaveBeenCalled()
+  })
+
+  it('accepts a toy-category draft whose caption names a lube', async () => {
+    getDealByShopifyIdMock.mockResolvedValue({ productTypeDial: 'vibrator' })
+    const res = await post({
+      op: 'draft', platform: 'instagram', tweetText: 'Pair it with a water-based lube', voiceGate,
+      mediaUrls: igMedia, altText, shopifyProductId: 'gid://shopify/Product/1',
+    })
+    expect(res.status).toBe(200)
+    expect(createDraftMock).toHaveBeenCalled()
+  })
+
+  it('accepts a toy-category draft that supplies pairingNoneReason instead', async () => {
+    getDealByShopifyIdMock.mockResolvedValue({ productTypeDial: 'vibrator' })
+    const res = await post({
+      op: 'draft', platform: 'instagram', tweetText: 'A caption naming no compatible item', voiceGate,
+      mediaUrls: igMedia, altText, shopifyProductId: 'gid://shopify/Product/1',
+      pairingNoneReason: 'external-only feature post, no internal use implied',
+    })
+    expect(res.status).toBe(200)
+    expect(createDraftMock).toHaveBeenCalled()
+  })
+
+  it('leaves a non-pairing-required type dial alone (lube itself)', async () => {
+    getDealByShopifyIdMock.mockResolvedValue({ productTypeDial: 'lube' })
+    const res = await post({
+      op: 'draft', platform: 'instagram', tweetText: 'A caption naming no compatible item', voiceGate,
+      mediaUrls: igMedia, altText, shopifyProductId: 'gid://shopify/Product/1',
+    })
+    expect(res.status).toBe(200)
+    expect(createDraftMock).toHaveBeenCalled()
+  })
+
+  it('leaves a draft with no shopifyProductId alone', async () => {
+    const res = await post({
+      op: 'draft', platform: 'instagram', tweetText: 'A caption naming no compatible item', voiceGate,
+      mediaUrls: igMedia, altText,
+    })
+    expect(res.status).toBe(200)
+    expect(createDraftMock).toHaveBeenCalled()
+    expect(getDealByShopifyIdMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves other platforms alone even for a toy product (LinkedIn)', async () => {
+    getDealByShopifyIdMock.mockResolvedValue({ productTypeDial: 'vibrator' })
+    const res = await post({
+      op: 'draft', platform: 'linkedin', tweetText: 'A caption naming no compatible item', voiceGate,
+      shopifyProductId: 'gid://shopify/Product/1',
+    })
+    expect(res.status).toBe(200)
+    expect(createDraftMock).toHaveBeenCalled()
+  })
+
+  it('fails open when the type-dial lookup throws (cannot tell, not a violation)', async () => {
+    getDealByShopifyIdMock.mockRejectedValue(new Error('network error'))
+    const res = await post({
+      op: 'draft', platform: 'instagram', tweetText: 'A caption naming no compatible item', voiceGate,
+      mediaUrls: igMedia, altText, shopifyProductId: 'gid://shopify/Product/1',
     })
     expect(res.status).toBe(200)
     expect(createDraftMock).toHaveBeenCalled()

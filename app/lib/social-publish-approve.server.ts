@@ -70,6 +70,7 @@ import { db } from './db.server'
 import { socialPosts, socialMediaAssets } from '../../db/schema'
 import {
   runDeterministicPublishChecks,
+  pairingPresenceSatisfied,
   type GateFinding,
   type GatePlatform,
 } from './social-publish-gate.server'
@@ -1031,6 +1032,14 @@ export type ReworkResult =
 export interface ReworkDeps {
   repo?: ReworkRepo
   now?: () => Date
+  /**
+   * `xdipx.product_type_dial` for the post's `shopifyProductId` (ticket
+   * #24818, the pairing-presence check below). Defaults to the real lookup
+   * via `getDealByShopifyId`. A failure here is not fail-closed, mirroring
+   * the gate's own `getProductTypeDial` — it means "cannot tell whether the
+   * rule applies", not "the rule is violated".
+   */
+  getProductTypeDial?: (shopifyProductId: string) => Promise<string | null>
 }
 
 /**
@@ -1111,6 +1120,38 @@ export async function reworkSocialPost(
           `Rework refused: a product-featuring ${post.platform} post requires an imageBrief carrying a Writers ` +
           'Room STORY LINE block with non-empty Moment:/Set:/Cue: lines (owner direction 2026-10-05, ' +
           'imagery-owner-notes.md entry 4). Supply rework.imageBrief.',
+      }
+    }
+
+    // Fail-closed pairing-presence requirement (ticket #24818), judged on the
+    // EFFECTIVE row after this rework, same shape as the altText and
+    // story-line checks above. Rework cannot change platform/shopifyProductId,
+    // so the product is always the one already on the row; tweetText and
+    // pairingNoneReason fall back to the stored row when this rework does not
+    // touch them.
+    if (post.shopifyProductId) {
+      const getProductTypeDial = deps.getProductTypeDial ?? (async (shopifyProductId: string) => {
+        const { getDealByShopifyId } = await import('./shopify.server')
+        const deal = await getDealByShopifyId(shopifyProductId)
+        return deal?.productTypeDial ?? null
+      })
+      let typeDial: string | null
+      try {
+        typeDial = await getProductTypeDial(post.shopifyProductId)
+      } catch {
+        typeDial = null
+      }
+      const effectiveCaption = input.tweetText ?? post.tweetText ?? ''
+      const effectivePairingNoneReason = input.pairingNoneReason ?? post.pairingNoneReason
+      if (!pairingPresenceSatisfied(typeDial, effectiveCaption, effectivePairingNoneReason)) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            `Rework refused: this product is a ${typeDial} toy; the caption names no compatible lubricant ` +
+            'and the row records no reason none applies (routine-social-daily.md pairing-presence ' +
+            'self-check). Supply rework.tweetText naming a lube, or rework.pairingNoneReason.',
+        }
       }
     }
   }

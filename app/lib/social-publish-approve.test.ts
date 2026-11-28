@@ -26,6 +26,16 @@ vi.mock('./db.server', () => ({
   },
 }))
 
+// Ticket #24818: reworkSocialPost's pairing-presence check resolves a stored
+// row's shopifyProductId to its product_type_dial via a dynamic import of
+// shopify.server. Mocked here so a unit test never reaches a real network
+// call; defaults to "no deal found" (null) so every pre-existing test below
+// (none of which cares about this check) keeps passing.
+const getDealByShopifyIdMock = vi.hoisted(() => vi.fn().mockResolvedValue(null))
+vi.mock('./shopify.server', () => ({
+  getDealByShopifyId: getDealByShopifyIdMock,
+}))
+
 import {
   parsePublishGateVerdict,
   applyPublishGateVerdict,
@@ -1050,6 +1060,90 @@ describe('reworkSocialPost (#4351)', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.status).toBe(409)
     expect(writes).toHaveLength(0)
+  })
+})
+
+// Ticket #24818 (second recurrence of rows 599/610): a toy-category rework
+// with no lube keyword and no pairingNoneReason used to reach pending_review
+// and only BLOCK a run later at the independent pre-publish gate. Judged on
+// the EFFECTIVE row (rework input falling back to the stored row), same shape
+// as the altText and story-line checks above.
+describe('reworkSocialPost — pairing-presence preflight (ticket #24818)', () => {
+  // postType: 'manual' (not 'campaign') and no bodyZone/cropScale keeps
+  // `needsStoryLine` false for these shopifyProductId-bearing rows, so the
+  // story-line preflight above does not intercept them first; altText is
+  // supplied for the same reason re: the alt-text preflight.
+  const toyRow = (over: Partial<PostRow> = {}) =>
+    row({
+      reviewStatus: 'needs_changes', shopifyProductId: 'gid://shopify/Product/1',
+      postType: 'manual', altText: 'existing alt text', tweetText: 'a caption naming no compatible item',
+      ...over,
+    })
+
+  it('400s a toy-category rework whose effective caption names no lube and records no reason', async () => {
+    getDealByShopifyIdMock.mockResolvedValueOnce({ productTypeDial: 'vibrator' })
+    const { repo, writes } = fakeReworkRepo(toyRow())
+    const r = await reworkSocialPost(7, { mediaUrls: [`${CDN}/reworked-lead.jpg`] }, { repo })
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.status).toBe(400)
+      expect(r.error).toMatch(/pairing|lubricant/i)
+    }
+    expect(writes).toHaveLength(0)
+  })
+
+  it('accepts a toy-category rework whose new tweetText names a lube', async () => {
+    getDealByShopifyIdMock.mockResolvedValueOnce({ productTypeDial: 'vibrator' })
+    const { repo, writes } = fakeReworkRepo(toyRow())
+    const r = await reworkSocialPost(7, { tweetText: 'pairs well with a water-based lube' }, { repo })
+    expect(r.ok).toBe(true)
+    expect(writes).toHaveLength(1)
+  })
+
+  it('accepts a toy-category rework that supplies pairingNoneReason instead', async () => {
+    getDealByShopifyIdMock.mockResolvedValueOnce({ productTypeDial: 'vibrator' })
+    const { repo, writes } = fakeReworkRepo(toyRow())
+    const r = await reworkSocialPost(7, {
+      mediaUrls: [`${CDN}/reworked-lead.jpg`],
+      pairingNoneReason: 'external-only feature post, no internal use implied',
+    }, { repo })
+    expect(r.ok).toBe(true)
+    expect(writes).toHaveLength(1)
+  })
+
+  it('accepts a copy-only rework when the stored row already carries pairingNoneReason', async () => {
+    getDealByShopifyIdMock.mockResolvedValueOnce({ productTypeDial: 'vibrator' })
+    const { repo, writes } = fakeReworkRepo(
+      toyRow({ pairingNoneReason: 'external-only feature post' }),
+    )
+    const r = await reworkSocialPost(7, { mediaUrls: [`${CDN}/reworked-lead.jpg`] }, { repo })
+    expect(r.ok).toBe(true)
+    expect(writes).toHaveLength(1)
+  })
+
+  it('leaves a non-pairing-required type dial alone (lube itself)', async () => {
+    getDealByShopifyIdMock.mockResolvedValueOnce({ productTypeDial: 'lube' })
+    const { repo, writes } = fakeReworkRepo(toyRow())
+    const r = await reworkSocialPost(7, { mediaUrls: [`${CDN}/reworked-lead.jpg`] }, { repo })
+    expect(r.ok).toBe(true)
+    expect(writes).toHaveLength(1)
+  })
+
+  it('does not look up a type dial on a non-product row', async () => {
+    getDealByShopifyIdMock.mockClear()
+    const { repo, writes } = fakeReworkRepo(toyRow({ shopifyProductId: null }))
+    const r = await reworkSocialPost(7, { mediaUrls: [`${CDN}/reworked-lead.jpg`] }, { repo })
+    expect(r.ok).toBe(true)
+    expect(writes).toHaveLength(1)
+    expect(getDealByShopifyIdMock).not.toHaveBeenCalled()
+  })
+
+  it('fails open when the type-dial lookup throws (cannot tell, not a violation)', async () => {
+    getDealByShopifyIdMock.mockRejectedValueOnce(new Error('network error'))
+    const { repo, writes } = fakeReworkRepo(toyRow())
+    const r = await reworkSocialPost(7, { mediaUrls: [`${CDN}/reworked-lead.jpg`] }, { repo })
+    expect(r.ok).toBe(true)
+    expect(writes).toHaveLength(1)
   })
 })
 
