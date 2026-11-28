@@ -750,7 +750,7 @@ function normalizeForShingles(s: string): string {
  * judgment call, not a formula; a future reader adjusting it is a one-line
  * change of which values this set holds, never the check logic below.
  */
-const PAIRING_REQUIRED_TYPE_DIALS = new Set([
+export const PAIRING_REQUIRED_TYPE_DIALS = new Set([
   'vibrator', 'dildo', 'anal', 'cock-ring', 'stroker', 'couples',
   'extender', 'pump', 'massage', 'enhancer', 'sex-machine',
 ])
@@ -763,7 +763,26 @@ const PAIRING_REQUIRED_TYPE_DIALS = new Set([
  * independent voice reviewer's job, same split as every other check in this
  * module (see the file header).
  */
-const LUBE_MENTION_RE = /\blubes?\b|\blubricants?\b|\bglide\b|\bwater-based\b|\bsilicone-based\b|\bhybrid lube\b/i
+export const LUBE_MENTION_RE = /\blubes?\b|\blubricants?\b|\bglide\b|\bwater-based\b|\bsilicone-based\b|\bhybrid lube\b/i
+
+/**
+ * Pure predicate for the pairing-presence rule (crossplatform strategy §3,
+ * #6745): true unless the product is a pairing-required toy with neither a
+ * named lube in the caption nor a recorded reason none applies. Exported
+ * (ticket #24818) so the draft/rework write paths in
+ * api.team.social-post.tsx and social-publish-approve.server.ts can run the
+ * identical check at write time, before a draft ever reaches this gate.
+ */
+export function pairingPresenceSatisfied(
+  typeDial: string | null | undefined,
+  caption: string,
+  pairingNoneReason: string | null | undefined,
+): boolean {
+  if (!typeDial || !PAIRING_REQUIRED_TYPE_DIALS.has(typeDial)) return true
+  const named = LUBE_MENTION_RE.test(caption)
+  const reasoned = !!(pairingNoneReason && pairingNoneReason.trim())
+  return named || reasoned
+}
 
 /** Every n-word window of a caption. */
 export function shingles(text: string, n: number): Set<string> {
@@ -1204,19 +1223,15 @@ export async function runDeterministicPublishChecks(
     } catch {
       typeDial = null
     }
-    if (typeDial && PAIRING_REQUIRED_TYPE_DIALS.has(typeDial)) {
-      const named = LUBE_MENTION_RE.test(caption)
-      const reasoned = !!(input.pairingNoneReason && input.pairingNoneReason.trim())
-      if (!named && !reasoned) {
-        findings.push({
-          check: 'pairing-missing',
-          severity: 'block',
-          detail:
-            `"${input.productHandle}" is a ${typeDial} toy; the caption names no compatible ` +
-            `lubricant and the draft records no reason none applies (routine-social-daily.md ` +
-            `pairing-presence self-check). Name a compatible lube or log why none applies.`,
-        })
-      }
+    if (!pairingPresenceSatisfied(typeDial, caption, input.pairingNoneReason)) {
+      findings.push({
+        check: 'pairing-missing',
+        severity: 'block',
+        detail:
+          `"${input.productHandle}" is a ${typeDial} toy; the caption names no compatible ` +
+          `lubricant and the draft records no reason none applies (routine-social-daily.md ` +
+          `pairing-presence self-check). Name a compatible lube or log why none applies.`,
+      })
     }
   }
 
