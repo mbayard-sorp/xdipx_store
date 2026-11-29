@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => {
   const state = {
     /** Rows returned by the next db.select() chain. */
-    selectRows: [] as { other: string; count: number }[],
+    selectRows: [] as { handleA: string; handleB: string; count: number }[],
     /** Every predicate passed to .where(), so tests can assert the handle used. */
     whereArgs: [] as unknown[],
   }
@@ -48,11 +48,14 @@ vi.mock('../../db/schema', () => ({
 }))
 // KV memo/cache is bypassed entirely so every test call hits the "db" mock.
 const kvSetMock = vi.hoisted(() => vi.fn(async () => {}))
+const kvDelMock = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('~/lib/kv.server', () => ({
+  invalidateCache: () => {},
+  kvDel: kvDelMock,
   kvGetMemo: async () => null,
   kvSet: kvSetMock,
   primeKvMemo: () => {},
-  KV_KEYS: { fbt: (handle: string) => `fbt:v2:${handle}` },
+  KV_KEYS: { fbt: (handle: string) => `fbt:v2:${handle}`, fbtIndex: 'fbt:index:v1' },
 }))
 
 const shopifyMock = vi.hoisted(() => ({
@@ -61,7 +64,7 @@ const shopifyMock = vi.hoisted(() => ({
 }))
 vi.mock('~/lib/shopify.server', () => shopifyMock)
 
-import { getFrequentlyBoughtWith, getSimilarByTag } from './recommendations.server'
+import { buildCopurchaseIndex, getFrequentlyBoughtWith, getSimilarByTag, invalidateCopurchaseIndex } from './recommendations.server'
 
 beforeEach(() => {
   h.state.selectRows = []
@@ -74,17 +77,17 @@ beforeEach(() => {
 describe('getFrequentlyBoughtWith — the PDP cross-sell rail', () => {
   it('never returns the product itself, even if a bad row slipped into product_copurchase', async () => {
     h.state.selectRows = [
-      { other: 'lelo-sona-cruise', count: 4 },
-      { other: 'lelo-sona-cruise', count: 4 }, // same handle both sides of a corrupt row
+      { handleA: 'lelo-sona-cruise', handleB: 'lelo-sona-cruise', count: 4 }, // same handle both sides of a corrupt row
     ]
     const handles = await getFrequentlyBoughtWith('lelo-sona-cruise', 4)
     expect(handles).not.toContain('lelo-sona-cruise')
   })
 
   it('returns real co-purchase handles when they exist', async () => {
-    h.state.selectRows = [{ other: 'lube-water-based-4oz', count: 12 }]
-    const handles = await getFrequentlyBoughtWith('lelo-sona-cruise', 4)
-    expect(handles).toEqual(['lube-water-based-4oz'])
+    h.state.selectRows = [{ handleA: 'lelo-sona-cruise', handleB: 'lube-water-based-4oz', count: 12 }]
+    expect(await getFrequentlyBoughtWith('lelo-sona-cruise', 4)).toEqual(['lube-water-based-4oz'])
+    // Pairs are stored once (handle_a < handle_b) but read from both sides.
+    expect(await getFrequentlyBoughtWith('lube-water-based-4oz', 4)).toEqual(['lelo-sona-cruise'])
   })
 
   it('renders nothing (returns []) rather than falling back to a substitute when there is no order data', async () => {
@@ -112,18 +115,30 @@ describe('getFrequentlyBoughtWith — the PDP cross-sell rail', () => {
     }
   })
 
-  // Neon compute audit 2026-11-27: empty answers were never cached, so nearly
-  // every PDP render queried Neon and the compute never suspended.
-  it('caches an empty answer on the short TTL so the next render skips Neon', async () => {
-    h.state.selectRows = []
+  // Neon burn fix: one index for the whole table, so crawling 5,000 PDPs costs
+  // one Neon read per 6h instead of one per product per cache window.
+  it('caches the whole table as one index on a 6h TTL', async () => {
+    h.state.selectRows = [{ handleA: 'lelo-sona-cruise', handleB: 'lube-water-based-4oz', count: 12 }]
     await getFrequentlyBoughtWith('doxy-die-cast-max', 4)
-    expect(kvSetMock).toHaveBeenCalledWith('fbt:v2:doxy-die-cast-max', [], 15 * 60)
+    expect(kvSetMock).toHaveBeenCalledWith(
+      'fbt:index:v1',
+      { 'lelo-sona-cruise': ['lube-water-based-4oz'], 'lube-water-based-4oz': ['lelo-sona-cruise'] },
+      6 * 60 * 60,
+    )
   })
 
-  it('caches a real answer on the long TTL', async () => {
-    h.state.selectRows = [{ other: 'lube-water-based-4oz', count: 12 }]
-    await getFrequentlyBoughtWith('lelo-sona-cruise', 4)
-    expect(kvSetMock).toHaveBeenCalledWith('fbt:v2:lelo-sona-cruise', ['lube-water-based-4oz'], 60 * 60)
+  it('orders co-purchases by count and respects the limit', () => {
+    const index = buildCopurchaseIndex([
+      { handleA: 'a', handleB: 'b', count: 1 },
+      { handleA: 'a', handleB: 'c', count: 9 },
+      { handleA: 'a', handleB: 'd', count: 5 },
+    ])
+    expect(index['a']).toEqual(['c', 'd', 'b'])
+  })
+
+  it('invalidation deletes the shared KV index', async () => {
+    await invalidateCopurchaseIndex()
+    expect(kvDelMock).toHaveBeenCalledWith('fbt:index:v1')
   })
 })
 

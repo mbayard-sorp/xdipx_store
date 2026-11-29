@@ -1,72 +1,86 @@
-import { or, eq, desc, sql } from 'drizzle-orm'
 import { db } from '~/lib/db.server'
 import { productCopurchase } from '../../db/schema'
-import { kvGetMemo, kvSet, primeKvMemo, KV_KEYS } from '~/lib/kv.server'
+import { invalidateCache, kvDel, kvGetMemo, kvSet, primeKvMemo, KV_KEYS } from '~/lib/kv.server'
 import { getProductByHandle, getProductsByTag } from '~/lib/shopify.server'
 
-const TTL_SECONDS = 60 * 60
 /**
- * Empty answers are cached too, on a shorter clock. product_copurchase has
- * rows for almost no handles, so before this every PDP render for nearly
- * every product missed the cache and queried Neon. Crawler traffic alone was
- * enough to keep the compute from ever suspending (about 500k scans in a
- * week). 15 minutes means a first co-purchase reaches the rail quickly.
+ * Neon burn fix (owner direction 2026-11-27). The rail used to cache one KV
+ * entry per handle, so the first render of each of ~5,000 products in every
+ * cache window queried Neon. Crawlers walk the catalog continuously, which
+ * kept the compute awake. product_copurchase is tiny (tens of rows), so the
+ * whole table now lives in one KV index: one Neon read per INDEX_TTL_SECONDS
+ * for the entire catalog. The order webhook busts it when it writes a pair.
  */
-const EMPTY_TTL_SECONDS = 15 * 60
+const INDEX_TTL_SECONDS = 6 * 60 * 60
+const INDEX_MEMO_SECONDS = 300
+
+/** handle -> co-purchased handles, most frequent first. */
+export type CopurchaseIndex = Record<string, string[]>
+
+export function buildCopurchaseIndex(
+  rows: ReadonlyArray<{ handleA: string; handleB: string; count: number }>,
+): CopurchaseIndex {
+  const pairs: Record<string, Array<[string, number]>> = {}
+  for (const r of rows) {
+    if (!r.handleA || !r.handleB || r.handleA === r.handleB) continue
+    ;(pairs[r.handleA] ??= []).push([r.handleB, r.count])
+    ;(pairs[r.handleB] ??= []).push([r.handleA, r.count])
+  }
+  const out: CopurchaseIndex = {}
+  for (const [h, list] of Object.entries(pairs)) {
+    out[h] = list.sort((x, y) => y[1] - x[1]).map(([other]) => other)
+  }
+  return out
+}
+
+async function getCopurchaseIndex(): Promise<CopurchaseIndex | null> {
+  const hit = await kvGetMemo<CopurchaseIndex>(KV_KEYS.fbtIndex, INDEX_MEMO_SECONDS)
+  if (hit && typeof hit === 'object') return hit
+  try {
+    const rows = await db
+      .select({
+        handleA: productCopurchase.handleA,
+        handleB: productCopurchase.handleB,
+        count:   productCopurchase.count,
+      })
+      .from(productCopurchase)
+    const index = buildCopurchaseIndex(rows)
+    await kvSet(KV_KEYS.fbtIndex, index, INDEX_TTL_SECONDS).catch(() => {})
+    primeKvMemo(KV_KEYS.fbtIndex, index)
+    return index
+  } catch (err) {
+    // Never cache a failure: the next request should retry the query.
+    console.error('[recommendations] copurchase index query failed:', err)
+    return null
+  }
+}
+
+/** Call after writing product_copurchase so the next PDP render sees the new pair. */
+export async function invalidateCopurchaseIndex(): Promise<void> {
+  invalidateCache(KV_KEYS.fbtIndex)
+  await kvDel(KV_KEYS.fbtIndex).catch(() => {})
+}
 
 /**
  * Real cross-sell signal for the PDP "Complete the set" rail — complements,
  * never substitutes.
  *
  * Ticket #3447: this used to fall back to a same-tag lookup whenever
- * `product_copurchase` had no rows for a handle (which is every handle —
- * the table is empty). `tags[0]` is the alphabetically-first tag, almost
- * always the `brand:<vendor>` tag, so the fallback recommended other
- * products from the same vendor: cheaper ALTERNATIVES to the product the
- * visitor was about to buy, rendered directly under the buy button. That
- * tag-based lookup now lives in `getSimilarByTag()` below, for the Ask Emma
- * "similar products" tool where a same-category suggestion is the correct
- * answer to "show me something similar" — it is the wrong answer here.
+ * `product_copurchase` had no rows for a handle. `tags[0]` is the
+ * alphabetically-first tag, almost always the `brand:<vendor>` tag, so the
+ * fallback recommended cheaper ALTERNATIVES from the same vendor directly
+ * under the buy button. That lookup now lives in `getSimilarByTag()` below,
+ * for the Ask Emma "similar products" tool, where a same-category suggestion
+ * is the right answer.
  *
- * This function returns real order co-purchase data only. Until
- * `product_copurchase` has rows, it returns `[]` on every call, and that is
- * correct: an empty rail is strictly better than a rail that argues against
- * the sale. The PDP fills the rail the rest of the way from real pairing
- * data (`xdipx.accessory_product_ids` / `xdipx.pairing_why`) — see
- * `_layout.products.$slug.tsx` — never from this heuristic.
+ * This function returns real order co-purchase data only, and `[]` for a
+ * handle with none: an empty rail is strictly better than one that argues
+ * against the sale. The PDP fills the rest from real pairing data
+ * (`xdipx.accessory_product_ids` / `xdipx.pairing_why`).
  */
 export async function getFrequentlyBoughtWith(handle: string, limit = 4): Promise<string[]> {
-  const cacheKey = KV_KEYS.fbt(handle)
-  const cached = await kvGetMemo<string[]>(cacheKey, 300)
-  if (cached) return cached.slice(0, limit)
-
-  let handles: string[] = []
-  try {
-    const rows = await db
-      .select({
-        other: sql<string>`CASE WHEN ${productCopurchase.handleA} = ${handle} THEN ${productCopurchase.handleB} ELSE ${productCopurchase.handleA} END`,
-        count: productCopurchase.count,
-      })
-      .from(productCopurchase)
-      .where(or(eq(productCopurchase.handleA, handle), eq(productCopurchase.handleB, handle)))
-      .orderBy(desc(productCopurchase.count))
-      .limit(limit * 2)
-    handles = rows
-      .map(r => r.other)
-      .filter(Boolean)
-      .filter(h => h !== handle)
-      .slice(0, limit)
-  } catch (err) {
-    // Never cache a failure: the next request should retry the query.
-    console.error('[recommendations] copurchase query failed:', err)
-    return handles
-  }
-
-  const ttl = handles.length > 0 ? TTL_SECONDS : EMPTY_TTL_SECONDS
-  await kvSet(cacheKey, handles, ttl).catch(() => {})
-  primeKvMemo(cacheKey, handles)
-
-  return handles
+  const index = await getCopurchaseIndex()
+  return (index?.[handle] ?? []).filter(h => h !== handle).slice(0, limit)
 }
 
 /**

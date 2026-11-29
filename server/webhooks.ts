@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { ga4PurchaseOutbox, googleClickConversions, orderAttribution, orderLineItems, productCopurchase, referrals } from '../db/schema.js'
 import { eq, sql } from 'drizzle-orm'
 import { canonicalDedupeKey } from '../app/lib/dedupe-key.js'
+import { invalidateCopurchaseIndex } from '../app/lib/recommendations.server.js'
 
 /**
  * Ceiling on the pre-response conversion sends. Shopify gives a webhook 5s
@@ -487,6 +488,9 @@ async function handleOrderCreated(order: ShopifyOrder): Promise<void> {
         }
       }
     }
+    // The PDP rail reads one cached index of this table; bust it so the new
+    // pair shows up on the next render instead of hours later.
+    await invalidateCopurchaseIndex().catch(() => {})
   }
 
   // Persist acquisition attribution (ticket #12669). Best-effort: a write
