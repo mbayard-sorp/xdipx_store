@@ -712,4 +712,11 @@ Keep entries terse and factual. This file is content/documentation on the agent-
 - **Evidence:** Run 2206; sameness-diff surfaces changed = hero, rails, wayfinder art, promo art, couples copy, ticker, deck.
 - **Appended by:** agent-editor, from suggestion #24275 (no PR opened in run 2206 because of the turn cap, per ticket #9503).
 
+### 2026-11-28 (Routine A, run 2259)
+
+- **What changed:** Hero re-pinned `camtoyz-flexicurve-ergonomic-rabbit-vibrator` -> `nixie-rechargeable-wand-massager-ombre-metallic` (primary promoted 81505A -> 81505C), new `singleton.emmaHero` copy "The sure thing, held in your hand.". Rail `teamRail-2026-09-29-0` slot 4 `camtoyz-warming-sensation-vibrator-kian` -> `dame-hug-vibrating-couples-ring-fir`, aside rewritten. Discover You promo new art `image-93fb7d6c6d81975afc1f2a70dba24386a838a4be-2560x1440-jpg` (archetype C, no-ref); couples band new art `image-00e4cf87121d79671c7b9a4b1b16994646e6f18c-2560x1440-jpg` (archetype C, no-ref). Ticker a1003m4 rotated. `dropPage-new` and `dropPage-on-sale` masthead standfirsts refreshed (day-3 slot).
+- **Why:** Black Friday weekend inside cal #52; hero family rotation (rabbit -> wand); weekly drop masthead refresh.
+- **Evidence:** run 2259; Step 2c changed surfaces hero, rails (product), promo + couples (image), ticker; rails-fingerprint assert rails,hero,couples OK; Step 7 origin PASS. Fresh-art floor 2/3 (wf65b tile failed attempt 1).
+- **Appended by:** homepage-orchestrator, run 2259 (via ticket, #9503 fallback).
+
 <!-- Newest entries appended above this line by each routine's changelog step. -->
