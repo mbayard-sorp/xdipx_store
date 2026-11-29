@@ -487,6 +487,13 @@ curl -s -X POST "$BASE_URL/api/team/suggestion" \
        "lastError":"npm test fails: app/lib/foo.test.ts \"resolves the slug\" expected /products/x, received /vault/x. Also StorefrontHome.tsx:212 fetches in useEffect; must move to the loader."}'
 ```
 
+**An apostrophe in your `note` or `lastError` text breaks the single-quoted curl payload above**,
+with a syntax error that does not obviously look like a quoting problem (hit live in run 2272 on
+ticket #24892, e.g. `"getKillSwitch's"`). Either avoid apostrophes in the text you write, or pass
+the JSON payload via a temp file and a shell variable (`curl -d "$(cat payload.json)"` or
+`curl -d @payload.json`) instead of inlining it inside a single-quoted `curl`/`team-api.sh`
+argument.
+
 **Confirm every transition landed.** After either call above, immediately re-read the row with
 `{"op":"get","id":<id>}` and confirm the returned `status` and `verifiedBy` (or `lastError` and
 `attemptCount` for a bounce) match what you just sent, before reporting the verdict in the run
