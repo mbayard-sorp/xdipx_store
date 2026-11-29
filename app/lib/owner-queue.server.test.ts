@@ -379,3 +379,37 @@ describe('gatherMoney (ticket #23026: ANY() array binding)', () => {
     expect(gaps).not.toContain('subscription-rated-spend')
   })
 })
+
+describe('computeOwnerQueue: health reads the true blocker total (#24968)', () => {
+  afterEach(() => {
+    vi.doUnmock('~/lib/db.server')
+    vi.doUnmock('~/lib/owner-blockers.server')
+    vi.resetModules()
+  })
+
+  it('reports openBlockers from the real count, not the capped display slice', async () => {
+    // Before the fix, health.openBlockers read `blockers.length` off a
+    // `listOpenBlockers(100)` call, so once the open list passed 100 rows the
+    // health numbers (and the registered-refs scan) silently lost the
+    // low-priority tail.
+    const TOTAL = 125
+    const allBlockers: OwnerBlocker[] = Array.from({ length: TOTAL }, (_, i) =>
+      blocker({ id: i + 1, priority: i < 100 ? 2 : 5, verifyProbe: i % 2 === 0 ? 'setting_true' : null }),
+    )
+    const withoutProbeCount = allBlockers.filter((b) => !b.verifyProbe).length
+
+    vi.doMock('~/lib/db.server', () => ({ db: { execute: vi.fn(async () => ({ rows: [] })) } }))
+    vi.doMock('~/lib/owner-blockers.server', () => ({
+      listOpenBlockers: vi.fn(async (limit = 50) => allBlockers.slice(0, limit)),
+      countOpenBlockers: vi.fn(async () => TOTAL),
+    }))
+    vi.resetModules()
+
+    const { computeOwnerQueue } = await import('~/lib/owner-queue.server')
+    const queue = await computeOwnerQueue({ now: NOW })
+
+    expect(queue.health.openBlockers).toBe(TOTAL)
+    expect(queue.health.blockersWithoutProbe).toBe(withoutProbeCount)
+    expect(queue.gaps).not.toContain('blockers')
+  })
+})
