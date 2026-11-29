@@ -49,7 +49,7 @@
 import { sql } from 'drizzle-orm'
 
 import { db } from '~/lib/db.server'
-import { listOpenBlockers } from '~/lib/owner-blockers.server'
+import { countOpenBlockers, listOpenBlockers } from '~/lib/owner-blockers.server'
 import { recentSettingChanges } from '~/lib/settings.server'
 import type { OwnerBlocker } from '~/lib/owner-blockers-core'
 
@@ -57,6 +57,18 @@ const LOG = '[owner-queue]'
 
 /** Hours after which a probe's verdict is no longer evidence of anything. */
 export const PROBE_STALE_HOURS = 24
+
+/** Cap for the *rendered* blocker entries, kept small so the list stays readable. */
+export const DISPLAY_BLOCKER_LIMIT = 100
+
+/**
+ * How many open blockers we pull to compute health and the registered-refs
+ * set. Generous on purpose: `health.openBlockers` and the "already known"
+ * check for #unregistered-owner-ask must see every open row, not just the
+ * `DISPLAY_BLOCKER_LIMIT` slice, or the low-priority tail becomes invisible
+ * to both (ticket #24968).
+ */
+export const FULL_BLOCKER_SCAN_LIMIT = 5000
 
 /** Hours a `needs-owner` PR may sit before its absence from the blocker list is itself an entry. */
 export const UNREGISTERED_PR_HOURS = 72
@@ -745,13 +757,17 @@ export async function computeOwnerQueue(opts: {
   const now = opts.now ?? Date.now()
   const gaps: string[] = []
 
-  let blockers: OwnerBlocker[] = []
+  let allOpenBlockers: OwnerBlocker[] = []
+  let openBlockersTotal = 0
   try {
-    blockers = await listOpenBlockers(100)
+    allOpenBlockers = await listOpenBlockers(FULL_BLOCKER_SCAN_LIMIT)
+    openBlockersTotal = await countOpenBlockers()
   } catch (err) {
     gaps.push('blockers')
     console.warn(`${LOG} blocker read failed`, err)
   }
+  // Rendered list only; health and registeredRefs below read the full pull.
+  const blockers = allOpenBlockers.slice(0, DISPLAY_BLOCKER_LIMIT)
 
   const [money, health, ownerOnlyTickets, ownerBlockedTickets] = await Promise.all([
     gatherMoney(gaps),
@@ -760,16 +776,17 @@ export async function computeOwnerQueue(opts: {
     gatherOwnerBlockedTickets(gaps, now),
   ])
 
-  health.openBlockers = blockers.length
-  health.blockersWithoutProbe = blockers.filter((b) => !b.verifyProbe && b.category !== 'decision').length
-  health.oldestBlockerAgeDays = blockers.length > 0
-    ? Math.max(...blockers.map((b) => b.ageDays))
+  health.openBlockers = openBlockersTotal
+  health.blockersWithoutProbe = allOpenBlockers.filter((b) => !b.verifyProbe && b.category !== 'decision').length
+  health.oldestBlockerAgeDays = allOpenBlockers.length > 0
+    ? Math.max(...allOpenBlockers.map((b) => b.ageDays))
     : null
 
   // What the blocker list already knows about, so the counter-rule only fires
-  // on genuinely unregistered surfaces.
+  // on genuinely unregistered surfaces. Scanned from the full pull, not the
+  // rendered slice, so a low-priority row still counts as "registered".
   const registeredRefs = new Set<string>()
-  for (const b of blockers) {
+  for (const b of allOpenBlockers) {
     if (b.verifyProbe === 'pr_merged' && b.verifyArg) registeredRefs.add(`pr:${b.verifyArg.replace(/\D/g, '')}`)
     const ref = b.sourceRef ?? ''
     const pr = ref.match(/\/pull\/(\d+)/)
