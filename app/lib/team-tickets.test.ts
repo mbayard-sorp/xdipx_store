@@ -91,6 +91,8 @@ vi.mock('~/lib/kv.server', () => ({
   invalidateCache: () => {},
   kvDel: async () => {},
   kvGet: async () => null,
+  kvGetMemo: async () => null,
+  primeKvMemo: () => {},
   kvSet: async () => {},
   kvSetNX: async () => false,
 }))
