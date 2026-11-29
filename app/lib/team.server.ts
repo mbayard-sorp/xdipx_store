@@ -34,7 +34,7 @@ import {
   hadDateStamp,
   type DedupeScope,
 } from '~/lib/dedupe-key'
-import { cached, invalidateCache, kvDel, kvGet, kvSet, kvSetNX } from '~/lib/kv.server'
+import { cached, invalidateCache, kvDel, kvGet, kvGetMemo, kvSet, kvSetNX, primeKvMemo } from '~/lib/kv.server'
 import { getPullRequest } from '~/lib/github.server'
 import {
   teamKeys,
@@ -233,8 +233,36 @@ function num(v: string | undefined, fallback: number): number {
  */
 const SETTINGS_CACHE_TTL_SEC = 60
 
+/**
+ * Neon compute burn fix (owner direction 2026-11-27). Valves and team config
+ * used to expire from KV after 60s too, so any steady traffic (a PDP render
+ * reads `reviews_pdp_enabled`) re-read `pipeline_settings` from Neon about
+ * once a minute, which alone keeps the compute from ever suspending.
+ *
+ * Now the per-instance L1 still expires after SETTINGS_CACHE_TTL_SEC, so a
+ * flip lands on every instance within a minute exactly as before, but the
+ * shared KV copy lives for SETTINGS_KV_TTL_SEC. That is safe because every
+ * valve write goes through setPipelineSettingAudited, which calls
+ * invalidateTeamSettingsCache() and kvDel's these keys, so the next read after
+ * a flip misses KV and goes to Neon. Only an out-of-band write (a raw SQL edit)
+ * waits for the long TTL.
+ */
+const SETTINGS_KV_TTL_SEC = 6 * 3600
+
+interface SettingsEntry<T> { data: T; ts: number }
+
+/** L1 for SETTINGS_CACHE_TTL_SEC, KV for SETTINGS_KV_TTL_SEC, Neon on a KV miss. */
+async function settingsCached<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const hit = await kvGetMemo<SettingsEntry<T>>(key, SETTINGS_CACHE_TTL_SEC)
+  if (hit && typeof hit === 'object' && 'data' in hit) return hit.data
+  const entry: SettingsEntry<T> = { data: await fn(), ts: Date.now() }
+  await kvSet(key, entry, SETTINGS_KV_TTL_SEC)
+  primeKvMemo(key, entry)
+  return entry.data
+}
+
 export async function getTeamConfig(team: TeamId): Promise<TeamConfig> {
-  return cached(`team:cfg:${team}`, SETTINGS_CACHE_TTL_SEC, () => getTeamConfigUncached(team))
+  return settingsCached(`team:cfg:${team}`, () => getTeamConfigUncached(team))
 }
 
 async function getTeamConfigUncached(team: TeamId): Promise<TeamConfig> {
@@ -268,7 +296,7 @@ async function getTeamConfigUncached(team: TeamId): Promise<TeamConfig> {
 
 /** True when a standalone valve (social autopost, suggestion apply) is on. */
 export async function getValve(key: (typeof VALVE_KEYS)[keyof typeof VALVE_KEYS]): Promise<boolean> {
-  return cached(`team:valve:${key}`, SETTINGS_CACHE_TTL_SEC, async () => {
+  return settingsCached(`team:valve:${key}`, async () => {
     const [row] = await db
       .select()
       .from(pipelineSettings)
@@ -288,7 +316,7 @@ export async function getValve(key: (typeof VALVE_KEYS)[keyof typeof VALVE_KEYS]
  */
 export async function getKillSwitch(key: (typeof VALVE_KEYS)[keyof typeof VALVE_KEYS]): Promise<boolean> {
   try {
-    return await cached(`team:valve:${key}`, SETTINGS_CACHE_TTL_SEC, async () => {
+    return await settingsCached(`team:valve:${key}`, async () => {
       const [row] = await db
         .select()
         .from(pipelineSettings)

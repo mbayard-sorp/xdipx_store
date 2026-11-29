@@ -7,6 +7,7 @@ import { db } from '~/lib/db.server'
 import { ivrVoices, pipelineSettings } from '../../db/schema'
 import { IVR_CONFIG_DEFAULTS, getIvrConfigDiagnostic, type IvrConfigDiagnosticRow } from '~/lib/ivr-config.server'
 import { SMS_DEFAULTS } from '~/lib/sms-v2/sms-config.server'
+import { invalidateTeamSettingsCache } from '~/lib/team.server'
 import { ResponsiveTable } from '~/components/admin/ResponsiveTable'
 
 type VoiceRow = {
@@ -90,6 +91,10 @@ export async function action({ request }: ActionFunctionArgs) {
       .insert(pipelineSettings)
       .values({ key, value, updatedAt: new Date() })
       .onConflictDoUpdate({ target: pipelineSettings.key, set: { value, updatedAt: new Date() } })
+    // chat_enabled / sms_agent_enabled are kill switches read through the
+    // team settings cache, whose KV copy now lives for hours. Bust it so a
+    // flip here lands within a minute.
+    await invalidateTeamSettingsCache()
 
     return { ok: true, saved: key }
   }
