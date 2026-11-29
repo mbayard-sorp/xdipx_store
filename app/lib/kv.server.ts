@@ -374,6 +374,11 @@ export const KV_KEYS = {
   // removed tag-based cold-start fallback. Bumping the key so a stale
   // substitute list can't survive the deploy on cache TTL alone.
   fbt:                    (handle: string) => `fbt:v2:${handle}`,
+  // Whole product_copurchase table as one handle -> handles map (Neon burn
+  // fix): one Neon read per 6h for the catalog instead of one per product.
+  fbtIndex:               'fbt:index:v1',
+  // Whole pdp_product_votes table as one productId -> counts map, same reason.
+  productVoteIndex:       'dial:product-agg:index:v1',
   collectionCursor:       (handle: string, page: number, sort = 'manual') => `vault:cursor:${handle}:${sort}:p${page}`,
   // Full (unpaginated) collection product list — powers server-side Ask Emma
   // facet filtering (ticket #3889) across the WHOLE collection, not just the

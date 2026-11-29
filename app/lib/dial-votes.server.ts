@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '~/lib/db.server'
 import { pdpDialVotes, pdpProductVotes } from '../../db/schema'
-import { cached, invalidateCache, KV_KEYS } from '~/lib/kv.server'
+import { cached, invalidateCache, kvDel, kvGetMemo, kvSet, primeKvMemo, KV_KEYS } from '~/lib/kv.server'
 
 export interface DialAggregate {
   agreePct: number
@@ -91,28 +91,50 @@ export interface ProductVoteAggregate {
 }
 
 /**
- * Returns {agrees, disagrees, agreePct} for the product's aggregate vote.
- * Cached in KV for 5 min.
+ * Neon burn fix (owner direction 2026-11-27). This used to cache one KV entry
+ * per product for 5 minutes, so crawlers walking ~5,000 PDPs queried Neon on
+ * almost every render and kept the compute awake. pdp_product_votes is tiny,
+ * so the whole table is now one KV index read once per PRODUCT_VOTE_INDEX_TTL;
+ * castProductVote busts it.
  */
+const PRODUCT_VOTE_INDEX_TTL = 6 * 60 * 60
+const PRODUCT_VOTE_INDEX_MEMO = 300
+
+type ProductVoteIndex = Record<string, { agrees: number; disagrees: number }>
+
+async function getProductVoteIndex(): Promise<ProductVoteIndex | null> {
+  const hit = await kvGetMemo<ProductVoteIndex>(KV_KEYS.productVoteIndex, PRODUCT_VOTE_INDEX_MEMO)
+  if (hit && typeof hit === 'object') return hit
+  try {
+    const rows = await db
+      .select({
+        id:        pdpProductVotes.shopifyProductId,
+        agrees:    sql<number>`sum(case when ${pdpProductVotes.vote} > 0 then 1 else 0 end)`.mapWith(Number),
+        disagrees: sql<number>`sum(case when ${pdpProductVotes.vote} < 0 then 1 else 0 end)`.mapWith(Number),
+      })
+      .from(pdpProductVotes)
+      .groupBy(pdpProductVotes.shopifyProductId)
+    const index: ProductVoteIndex = {}
+    for (const r of rows) index[r.id] = { agrees: r.agrees ?? 0, disagrees: r.disagrees ?? 0 }
+    await kvSet(KV_KEYS.productVoteIndex, index, PRODUCT_VOTE_INDEX_TTL).catch(() => {})
+    primeKvMemo(KV_KEYS.productVoteIndex, index)
+    return index
+  } catch (err) {
+    console.error('[dial-votes] product vote index query failed:', err)
+    return null
+  }
+}
+
+/** Returns {agrees, disagrees, agreePct} for the product's aggregate vote. */
 export async function getProductVoteAggregate(
   shopifyProductId: string,
 ): Promise<ProductVoteAggregate> {
-  return cached(KV_KEYS.productVoteAggregate(shopifyProductId), 300, async () => {
-    const [row] = await db
-      .select({
-        agrees:    sql<number>`sum(case when ${pdpProductVotes.vote} > 0 then 1 else 0 end)`.mapWith(Number),
-        disagrees: sql<number>`sum(case when ${pdpProductVotes.vote} < 0 then 1 else 0 end)`.mapWith(Number),
-        total:     sql<number>`count(*)`.mapWith(Number),
-      })
-      .from(pdpProductVotes)
-      .where(eq(pdpProductVotes.shopifyProductId, shopifyProductId))
-
-    const agrees    = row?.agrees    ?? 0
-    const disagrees = row?.disagrees ?? 0
-    const total     = row?.total     ?? 0
-    const agreePct  = total > 0 ? Math.round((agrees / total) * 100) : 0
-    return { agrees, disagrees, agreePct }
-  })
+  const row = (await getProductVoteIndex())?.[shopifyProductId]
+  const agrees    = row?.agrees    ?? 0
+  const disagrees = row?.disagrees ?? 0
+  const total     = agrees + disagrees
+  const agreePct  = total > 0 ? Math.round((agrees / total) * 100) : 0
+  return { agrees, disagrees, agreePct }
 }
 
 /**
@@ -134,7 +156,8 @@ export async function castProductVote(params: {
       set:    { vote },
     })
 
-  invalidateCache(KV_KEYS.productVoteAggregate(shopifyProductId))
+  invalidateCache(KV_KEYS.productVoteIndex)
+  await kvDel(KV_KEYS.productVoteIndex).catch(() => {})
   return { ok: true }
 }
 
