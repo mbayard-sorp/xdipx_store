@@ -245,7 +245,11 @@ export function classifyChannelGroup(signals: {
   }
 
   const SOCIAL_HOSTS = ['instagram.com', 'facebook.com', 'tiktok.com', 'x.com', 'twitter.com', 'pinterest.com', 'reddit.com']
-  if (SOCIAL_HOSTS.some(h => referringHost.includes(h)) || ['instagram', 'facebook', 'tiktok', 'x', 'twitter', 'pinterest', 'reddit'].includes(utmSourceHost)) {
+  // Exact domain or subdomain only: a substring match reads our own
+  // xdipx.com as x.com and files every self-referred order under social.
+  const isHostOrSubdomain = (domain: string): boolean =>
+    referringHost === domain || referringHost.endsWith(`.${domain}`)
+  if (SOCIAL_HOSTS.some(isHostOrSubdomain) || ['instagram', 'facebook', 'tiktok', 'x', 'twitter', 'pinterest', 'reddit'].includes(utmSourceHost)) {
     return 'social'
   }
 

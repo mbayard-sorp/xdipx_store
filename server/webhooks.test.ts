@@ -92,6 +92,19 @@ describe('classifyChannelGroup', () => {
     expect(classifyChannelGroup({ referringSite: 'https://www.instagram.com/' })).toBe('social')
   })
 
+  it('does not read our own domain as x.com', () => {
+    expect(classifyChannelGroup({ referringSite: 'https://xdipx.com/' })).toBe('other')
+    expect(classifyChannelGroup({ referringSite: 'https://www.xdipx.com/cart' })).toBe('other')
+  })
+
+  it('matches social referrers on the domain and its subdomains only', () => {
+    for (const referringSite of ['https://x.com/', 'https://l.facebook.com/l.php', 'https://out.reddit.com/']) {
+      expect(classifyChannelGroup({ referringSite })).toBe('social')
+    }
+    expect(classifyChannelGroup({ referringSite: 'https://netflix.com/' })).toBe('other')
+    expect(classifyChannelGroup({ referringSite: 'https://instagram.com.example.com/' })).toBe('other')
+  })
+
   it('classifies direct when there is no referring site or utm source', () => {
     expect(classifyChannelGroup({})).toBe('direct')
   })
