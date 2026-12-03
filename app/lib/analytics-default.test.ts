@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { analyticsOnByDefault, consentDefaultScript, ga4DirectConfigScript, ga4ScriptTagLoad } from './analytics-default'
+import { addCountryVary, analyticsOnByDefault, consentDefaultScript, ga4DirectConfigScript, ga4ScriptTagLoad } from './analytics-default'
 
 function run(script: string, env: { stored?: string; gpc?: boolean; storageThrows?: boolean }) {
   const calls: unknown[][] = []
@@ -20,11 +20,11 @@ function run(script: string, env: { stored?: string; gpc?: boolean; storageThrow
 }
 
 describe('analyticsOnByDefault', () => {
-  it('is on only for US visitors on the bridge host', () => {
-    expect(analyticsOnByDefault(true, 'US')).toBe(true)
-    expect(analyticsOnByDefault(true, 'DE')).toBe(false)
-    expect(analyticsOnByDefault(true, null)).toBe(false)
-    expect(analyticsOnByDefault(false, 'US')).toBe(false)
+  it('is on only for US visitors', () => {
+    expect(analyticsOnByDefault('US')).toBe(true)
+    expect(analyticsOnByDefault('DE')).toBe(false)
+    expect(analyticsOnByDefault('CA')).toBe(false)
+    expect(analyticsOnByDefault(null)).toBe(false)
   })
 })
 
@@ -97,5 +97,26 @@ describe('ga4DirectConfigScript / ga4ScriptTagLoad', () => {
 
     const eventFirst: unknown[][] = [['event', 'page_view'], ['js', new Date()], ['config', 'G-TEST123']]
     expect(replay(eventFirst).events).toEqual([])
+  })
+})
+
+describe('addCountryVary', () => {
+  it('adds the country header when there is no Vary', () => {
+    const h = new Headers()
+    addCountryVary(h)
+    expect(h.get('Vary')).toBe('X-Vercel-IP-Country')
+  })
+
+  it('appends to an existing Vary without duplicating', () => {
+    const h = new Headers({ Vary: 'Accept-Encoding' })
+    addCountryVary(h)
+    addCountryVary(h)
+    expect(h.get('Vary')).toBe('Accept-Encoding, X-Vercel-IP-Country')
+  })
+
+  it('leaves a route that already varies on country alone', () => {
+    const h = new Headers({ Vary: 'x-vercel-ip-country' })
+    addCountryVary(h)
+    expect(h.get('Vary')).toBe('x-vercel-ip-country')
   })
 })

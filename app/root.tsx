@@ -26,7 +26,6 @@ import { MetaPageViews } from '~/components/store/MetaPageViews'
 import { captureUTM, captureExoClickId, captureFbClickId, captureGoogleClickId, captureMicrosoftClickId } from '~/lib/attribution.server'
 import { resolveGa4 } from '~/lib/ga4-config.server'
 import { analyticsOnByDefault, consentDefaultScript, ga4DirectConfigScript, ga4ScriptTagLoad } from '~/lib/analytics-default'
-import { isBridgeHost, requestHost } from '~/lib/bridge-host.server'
 import { isQaAgeBypassRequest } from '~/lib/qa-preview.server'
 import { isPermanentlyUnindexableStatus } from '~/lib/seo'
 
@@ -188,7 +187,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       GA4_ID:            ga4.id,
       GA4_SOURCE:        ga4.source,
       GTM_ID:            process.env['GTM_CONTAINER_ID']   ?? '',
-      ANALYTICS_ON:      analyticsOnByDefault(isBridgeHost(requestHost(request.headers)), request.headers.get('x-vercel-ip-country')),
+      ANALYTICS_ON:      analyticsOnByDefault(request.headers.get('x-vercel-ip-country')),
       AGE_GATE_LEVEL:    process.env['AGE_GATE_LEVEL']     ?? 'click_through',
       SENTRY_DSN:        process.env['SENTRY_DSN']         ?? '',
       EMMA_TEXT_NUMBER:  process.env['EMMA_TEXT_NUMBER']   ?? '',

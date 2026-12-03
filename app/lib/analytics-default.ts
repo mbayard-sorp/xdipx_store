@@ -1,15 +1,19 @@
 /**
  * Whether GA4 starts on before the cookie banner is answered.
  *
- * Only US visitors on curious.xdipx.com (owner direction 2026-11-01). Those
- * pages are paid landing pages, and with storage denied GA4 kept almost none of
- * their traffic. Ad storage stays denied, the banner still shows, and "Essential
- * only" or a browser's Global Privacy Control turns GA4 back off. Everywhere else
- * the default is unchanged. The bridge route sends Vary: X-Vercel-IP-Country so
- * the CDN cannot hand a US copy to anyone else.
+ * US visitors only, on every host. This began on curious.xdipx.com (owner
+ * direction 2026-11-01), where storage-denied GA4 kept almost none of the paid
+ * traffic, and was extended to the whole store on 2026-12-03 (owner direction)
+ * after GSC counted 63 Google clicks in a 28-day window that GA4 saw as 21
+ * organic sessions. Ad storage stays denied, the banner still shows, and
+ * "Essential only" or a browser's Global Privacy Control turns GA4 back off.
+ * Everyone outside the US keeps the denied default. Because the inline consent
+ * default now differs by country on every page, entry.server.tsx adds
+ * Vary: X-Vercel-IP-Country to every HTML response so the CDN can never hand
+ * a US copy to anyone else.
  */
-export function analyticsOnByDefault(onBridgeHost: boolean, country: string | null): boolean {
-  return onBridgeHost && country === 'US'
+export function analyticsOnByDefault(country: string | null): boolean {
+  return country === 'US'
 }
 
 const REST = "ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'"
@@ -45,4 +49,17 @@ export function ga4DirectConfigScript(ga4Id: string): string {
  */
 export function ga4ScriptTagLoad(ga4Id: string): string {
   return `inject('https://www.googletagmanager.com/gtag/js?id=${ga4Id}');`
+}
+
+/**
+ * Every HTML page carries an inline GA4 consent default that is on for US
+ * visitors and denied for everyone else (analytics-default.ts). Routes cache
+ * their HTML at the edge, so without this a US render could be served to a
+ * visitor in another country for the rest of the cache window.
+ */
+export function addCountryVary(headers: Headers): void {
+  const existing = headers.get('Vary') ?? ''
+  const parts = existing.split(',').map(p => p.trim().toLowerCase()).filter(Boolean)
+  if (parts.includes('x-vercel-ip-country') || parts.includes('*')) return
+  headers.set('Vary', existing ? `${existing}, X-Vercel-IP-Country` : 'X-Vercel-IP-Country')
 }
