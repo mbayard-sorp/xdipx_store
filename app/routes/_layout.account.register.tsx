@@ -24,6 +24,8 @@ import {
   getFacebookLoginUrl,
 } from '~/lib/facebook-oauth.server'
 import { getCartIdFromCookie, linkCartToCustomer } from '~/lib/cart.server'
+import { rejectIfBot } from '~/lib/botid.server'
+import { checkRateLimit } from '~/lib/rate-limit.server'
 
 export const meta: MetaFunction = () => [{ title: 'Create account — xdipx' }, { name: 'robots', content: 'noindex, nofollow' }]
 
@@ -38,7 +40,17 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 }
 
+// Signups allowed per IP per hour. A household or office sharing an IP can
+// still make several accounts; a bot walking an email list cannot.
+const REGISTER_LIMIT_PER_HOUR = 5
+
 export async function action({ request }: ActionFunctionArgs) {
+  // Bots created hundreds of "Test User" accounts with stolen emails from
+  // 2026-11-30. BotID, a honeypot, and a per-IP limit stop them reaching
+  // Shopify's customerCreate, which also sends those strangers account email.
+  const bot = await rejectIfBot()
+  if (bot) return bot
+
   const form   = await request.formData()
   const intent = form.get('intent') as string
 
@@ -84,6 +96,18 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   // ── Email / password register ────────────────────────────────────────────
+  // Honeypot: a filled field means a bot. Answer like a normal signup and
+  // create nothing, so the bot learns nothing.
+  const trap = form.get('xdx_hp')
+  if (typeof trap === 'string' && trap.trim() !== '') {
+    throw redirect('/account/login')
+  }
+
+  const limit = await checkRateLimit(request, 'account:register', REGISTER_LIMIT_PER_HOUR, 3600)
+  if (!limit.ok) {
+    return { error: 'Too many sign-ups from this connection. Please try again in an hour.' }
+  }
+
   const firstName        = ((form.get('firstName') as string) ?? '').trim()
   const lastName         = ((form.get('lastName')  as string) ?? '').trim()
   const email            = ((form.get('email')     as string) ?? '').trim()
@@ -230,6 +254,15 @@ export default function AccountRegisterPage() {
 
         {/* Email / password form */}
         <fetcher.Form method="post" className="space-y-4">
+          {/* Honeypot: hidden from people, filled by naive bots. Chrome and iOS
+              Safari ignore autoComplete="off" and fill fields named like
+              address or company data, so the name and label stay neutral. */}
+          <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+            <label>
+              Leave this empty
+              <input name="xdx_hp" type="text" tabIndex={-1} autoComplete="off" />
+            </label>
+          </div>
           <div>
             <label className="block text-sm font-semibold text-ink mb-1" htmlFor="firstName">
               First name
