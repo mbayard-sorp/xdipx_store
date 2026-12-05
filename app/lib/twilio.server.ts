@@ -6,7 +6,7 @@
  *   - twiml: returns a TwiML XML Response
  *   - sendSms: lightweight REST wrapper (used later by agent tools)
  *
- * Full Claude loop + ConversationRelay WS server lives in /ivr (Fly.io).
+ * Full Claude loop + ConversationRelay WS server lives in /ivr (Fly.io, ARCHIVED).
  */
 import crypto from 'node:crypto'
 

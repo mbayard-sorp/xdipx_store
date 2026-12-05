@@ -140,7 +140,11 @@ describe('voice webhook — rate-limit gate', () => {
     dbState.selects = [[]] // getGreeting select
     const res = await post({ From: '+16025551234', CallSid: 'CA_allow' })
     const xml = await text(res)
-    expect(xml).toContain('<ConversationRelay')
+    // Clears the rate-limit gate (no reject TwiML); the archived live agent then
+    // sends it to voicemail.
+    expect(xml).not.toContain('<Reject')
+    expect(xml).not.toContain('too many calls')
+    expect(xml).toContain('<Record')
   })
 })
 
@@ -160,44 +164,29 @@ describe('voice webhook — after-hours gate', () => {
   })
 })
 
-describe('voice webhook — happy path', () => {
-  it('emits ConversationRelay TwiML when config and gates are clear', async () => {
-    dbState.selects = [[]] // getGreeting select
+describe('voice webhook — live agent archived → voicemail', () => {
+  it('sends a caller who clears every gate to voicemail, never ConversationRelay', async () => {
+    dbState.selects = [[]]
     const res = await post({ From: '+16025551234', CallSid: 'CA_ok' })
-    const xml = await text(res)
-    expect(res.status).toBe(200)
-    expect(xml).toContain('<Connect>')
-    expect(xml).toContain('<ConversationRelay')
-    expect(xml).toContain('ttsProvider="ElevenLabs"')
-    expect(xml).toContain('voice="voice_abc"')
-    expect(mocks.persistPlaceholderVoicemail).not.toHaveBeenCalled()
-  })
-})
-
-describe('voice webhook — missing ConversationRelay config → voicemail', () => {
-  it('falls back to voicemail when IVR_WS_URL is unset', async () => {
-    delete process.env['IVR_WS_URL']
-    dbState.selects = [[]] // getGreeting select
-    const res = await post({ From: '+16025551234', CallSid: 'CA_nocfg' })
     const xml = await text(res)
     expect(res.status).toBe(200)
     expect(xml).toContain('<Record')
     expect(xml).toContain('as soon as we can') // "unavailable" intro
+    expect(xml).not.toContain('<ConversationRelay')
     expect(mocks.persistPlaceholderVoicemail).toHaveBeenCalledWith(
       expect.objectContaining({ reason: 'unavailable' }),
     )
-    expect(xml).not.toContain('<ConversationRelay')
   })
 
-  it('falls back to voicemail when no active voice id is configured', async () => {
-    mocks.getActiveIvrVoiceId.mockResolvedValue('')
+  it('stays on voicemail even when the old Fly env vars are still set', async () => {
+    process.env['IVR_WS_URL'] = 'wss://ivr.example/relay'
+    process.env['IVR_WS_SECRET'] = 'sekret'
     dbState.selects = [[]]
-    const res = await post({ From: '+16025551234', CallSid: 'CA_novoice' })
+    const res = await post({ From: '+16025551234', CallSid: 'CA_stale_env' })
     const xml = await text(res)
     expect(xml).toContain('<Record')
-    expect(mocks.persistPlaceholderVoicemail).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'unavailable' }),
-    )
+    expect(xml).not.toContain('<ConversationRelay')
+    expect(xml).not.toContain('ivr.example')
   })
 })
 

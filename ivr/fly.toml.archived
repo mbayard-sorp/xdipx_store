@@ -1,8 +1,11 @@
+# ARCHIVED 2026-12-05: the Fly.io IVR bridge is retired. This file is renamed so
+# `fly deploy` cannot pick it up. To revive, rename it back to fly.toml (or
+# fly.preview.toml) and see ivr/README.md.
 # Fly.io config for the xdipx IVR WebSocket bridge.
 # Deploy from the ivr/ directory: `fly deploy`.
 # App name is created on first `fly launch`; edit after that here.
 
-app = "xdipx-ivr-preview"
+app = "xdipx-ivr"
 primary_region = "ord"  # Chicago — adjust to nearest Twilio voice region if needed
 kill_signal = "SIGTERM"
 kill_timeout = "10s"

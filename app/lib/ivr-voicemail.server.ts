@@ -4,7 +4,7 @@
  * Shared voicemail persistence + admin notification for the Twilio <Record>
  * gates that run WITHOUT the live agent.
  *
- * The live-agent path (Fly.io IVR bridge) inserts its own `voicemails` row and
+ * The live-agent path (Fly.io IVR bridge, archived) inserts its own `voicemails` row and
  * then calls /api/internal/notify-voicemail. But the pre-agent gates in
  * api.twilio.voice.tsx (after-hours / anonymous / unavailable) and the fallback
  * handler (api.twilio.voice-fallback.tsx) drop straight to <Record> without the

@@ -3,7 +3,10 @@
  *
  * Phase 9 — Internal engine turn endpoint.
  *
- * The Fly.io IVR bridge calls this per conversation turn when the caller's
+ * ARCHIVED (410): the Fly.io IVR bridge is retired and nothing calls this now.
+ * Original contract kept below for reference.
+ *
+ * The Fly.io IVR bridge called this per conversation turn when the caller's
  * phone is routed to the v2 pipeline (IVR_PIPELINE_VERSION=v2 or
  * IVR_V2_PHONES allowlist).
  *
@@ -128,7 +131,13 @@ function parseTurnBody(raw: unknown): TurnRequestBody | null {
 // Action
 // ---------------------------------------------------------------------------
 
+// The Fly.io IVR bridge is archived (ivr/ is kept for reference only). Flip to
+// false only if the bridge is revived.
+const BRIDGE_ARCHIVED = true
+
 export async function action({ request }: ActionFunctionArgs) {
+  if (BRIDGE_ARCHIVED) return new Response('gone', { status: 410 })
+
   // 1. Auth
   if (!checkInternalSecret(request)) {
     console.warn('[engine-turn] auth failed — bad or missing x-internal-secret')

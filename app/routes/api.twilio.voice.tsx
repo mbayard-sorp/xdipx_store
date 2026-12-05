@@ -1,8 +1,10 @@
 /**
  * POST /api/twilio/voice
  *
- * Twilio Voice webhook. Returns TwiML that hands the call off to our Fly.io
- * ConversationRelay WebSocket, where Claude + ElevenLabs drive the conversation.
+ * Twilio Voice webhook. The live conversational agent (Fly.io ConversationRelay
+ * bridge, code kept in ivr/) is ARCHIVED: every call that clears the pre-agent
+ * gates goes to voicemail. Set LIVE_AGENT_ENABLED to true (and restore the Fly
+ * app plus IVR_WS_URL / IVR_WS_SECRET) to revive it.
  *
  * Fallback/voicemail handling + business-hours gating land in later phases.
  */
@@ -17,7 +19,7 @@ import { getIvrConfig, type IvrConfig } from '~/lib/ivr-config.server'
 import { persistPlaceholderVoicemail } from '~/lib/ivr-voicemail.server'
 
 // Kept in sync with ivr/src/config.ts CallEndReason. The IVR service writes
-// the first five from the Fly runtime; this Vercel route owns the last three
+// the first five from the (archived) Fly runtime; this Vercel route owns the last three
 // (pre-agent gates).
 type CallEndReason =
   | 'user_hangup'
@@ -28,6 +30,10 @@ type CallEndReason =
   | 'anonymous'
   | 'rate_limited'
   | 'after_hours'
+
+// The Fly.io live agent is retired. Kept as a constant so buildTwiml below stays
+// as reference and a revival is a one-line change, not an unearthing from git.
+const LIVE_AGENT_ENABLED = false
 
 // Business hours gate — outside window, skip live agent and go straight to voicemail.
 // Format: "9-21" (9am–9pm local). Empty/invalid disables the gate (always live).
@@ -280,11 +286,12 @@ export async function action({ request }: ActionFunctionArgs) {
       return twiml(voicemailTwiml(config.voicemailMaxLengthSec, VOICEMAIL_INTROS.afterHours))
     }
 
-    const greeting = await getGreeting()
-    const voiceId = await getActiveIvrVoiceId()
-    const xml = buildTwiml(greeting, voiceId, config)
-    // Missing env → no valid ConversationRelay TwiML; send caller to voicemail
-    // rather than letting Twilio play a generic "application error" message.
+    const xml = LIVE_AGENT_ENABLED
+      ? buildTwiml(await getGreeting(), await getActiveIvrVoiceId(), config)
+      : null
+    // Live agent archived (or missing env → no valid ConversationRelay TwiML):
+    // send the caller to voicemail rather than letting Twilio play a generic
+    // "application error" message.
     if (!xml) {
       await withTimeout(
         persistPlaceholderVoicemail({ callSid, fromNumber, reason: 'unavailable', callbackNumber: fromNumber || null }),

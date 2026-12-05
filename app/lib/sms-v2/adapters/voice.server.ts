@@ -4,7 +4,7 @@
  * Phase 9 — IVR voice adapter for the v2 engine.
  *
  * processVoiceMessageV2() is the Vercel-side entry point for a single IVR
- * conversation turn. The Fly.io bridge calls this via HTTP POST to
+ * conversation turn. The (archived) Fly.io bridge called this via HTTP POST to
  * /api/emma-engine/turn. The adapter:
  *
  *   1. Looks up or creates the sms_conversations row (phone is the key).

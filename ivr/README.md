@@ -1,4 +1,14 @@
-# xdipx IVR (Fly.io)
+# xdipx IVR (Fly.io) - ARCHIVED
+
+> **ARCHIVED (2026-12-05).** The phone IVR is deprecated and the Fly.io apps
+> (`xdipx-ivr`, `xdipx-ivr-preview`) are being shut down. This directory is kept for
+> reference only. The Vercel voice webhook sends every call to voicemail, and the
+> `/api/emma-engine/turn` and `/api/internal/*` routes this service called return
+> 410. The Emma web chatbot never ran on Fly and is unaffected. To revive: rename
+> the `fly*.toml.archived` files, `fly launch`, set `IVR_WS_URL` / `IVR_WS_SECRET`
+> in Vercel, and flip `LIVE_AGENT_ENABLED` in `app/routes/api.twilio.voice.tsx`
+> and `BRIDGE_ARCHIVED` in the bridge routes.
+
 
 Conversational IVR bridge. Accepts Twilio ConversationRelay WebSocket
 connections, runs the Claude turn loop, and streams text back to Twilio for
