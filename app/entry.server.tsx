@@ -7,6 +7,7 @@ import { isbot } from 'isbot'
 import type { RenderToPipeableStreamOptions } from 'react-dom/server'
 import { renderToPipeableStream } from 'react-dom/server'
 import { Sentry } from '~/lib/sentry.server'
+import { addCountryVary } from '~/lib/analytics-default'
 
 // Must sit ABOVE the homepage loader's per-leg fallback budgets (8–9s in
 // _index.tsx). React Router aborts pending deferred promises at streamTimeout;
@@ -55,6 +56,7 @@ export default function handleRequest(
           })
           const stream = createReadableStreamFromReadable(body)
           responseHeaders.set('Content-Type', 'text/html')
+          addCountryVary(responseHeaders)
 
           // Error pages must never be cached. Routes set a shared
           // s-maxage/stale-while-revalidate policy (STOREFRONT_CACHE_HEADERS)
