@@ -19,4 +19,9 @@ export const BOTID_PROTECTED_ROUTES = [
   { path: '/api/reviews.data',  method: 'POST' },
   { path: '/api/lead',          method: 'POST' },
   { path: '/api/lead.data',     method: 'POST' },
+  // Account signup: bots were creating "Test User" accounts with stolen
+  // emails from 2026-11-30. The register page posts through a fetcher, so the
+  // .data twin is the path real visitors actually hit.
+  { path: '/account/register',      method: 'POST' },
+  { path: '/account/register.data', method: 'POST' },
 ] as const

@@ -8,6 +8,7 @@ describe('BOTID_PROTECTED_ROUTES', () => {
       expect(paths).toContain(`${p}.data`)
     }
     expect(paths).toContain('/api/lead.data')
+    expect(paths).toContain('/account/register.data')
     expect(BOTID_PROTECTED_ROUTES.every(r => r.method === 'POST')).toBe(true)
   })
 })
