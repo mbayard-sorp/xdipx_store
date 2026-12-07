@@ -68,11 +68,12 @@ function voicemailTwiml(
 ): string {
   const appUrl = process.env['APP_URL'] ?? ''
   const cb = appUrl ? `${appUrl}/api/twilio/recording-status` : '/api/twilio/recording-status'
+  const done = `${appUrl}/api/twilio/record-done`
   const safeMax = Number.isFinite(maxLengthSec) && maxLengthSec > 0 ? Math.min(maxLengthSec, 600) : 120
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Say voice="Polly.Joanna">${xmlEscape(normalizeForTTS(intro))}</Say>
-  <Record maxLength="${safeMax}" playBeep="true" trim="trim-silence" recordingStatusCallback="${xmlEscape(cb)}"/>
+  <Record maxLength="${safeMax}" playBeep="true" trim="trim-silence" action="${xmlEscape(done)}" recordingStatusCallback="${xmlEscape(cb)}"/>
   <Say voice="Polly.Joanna">${xmlEscape(normalizeForTTS('Thanks — talk soon.'))}</Say>
   <Hangup/>
 </Response>`

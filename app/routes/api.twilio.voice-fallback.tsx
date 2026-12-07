@@ -15,10 +15,11 @@ import { persistPlaceholderVoicemail } from '~/lib/ivr-voicemail.server'
 function fallbackTwiml(): string {
   const appUrl = process.env['APP_URL'] ?? ''
   const cb = appUrl ? `${appUrl}/api/twilio/recording-status` : '/api/twilio/recording-status'
+  const done = `${appUrl}/api/twilio/record-done`
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Say voice="Polly.Joanna">${xmlEscape(normalizeForTTS("Hey — you've reached ex-dip-ex. We're having a hiccup answering live right now. Leave a message after the beep and we'll get back to you."))}</Say>
-  <Record maxLength="120" playBeep="true" trim="trim-silence" recordingStatusCallback="${xmlEscape(cb)}"/>
+  <Record maxLength="120" playBeep="true" trim="trim-silence" action="${xmlEscape(done)}" recordingStatusCallback="${xmlEscape(cb)}"/>
   <Say voice="Polly.Joanna">${xmlEscape(normalizeForTTS('Thanks — talk soon.'))}</Say>
   <Hangup/>
 </Response>`
