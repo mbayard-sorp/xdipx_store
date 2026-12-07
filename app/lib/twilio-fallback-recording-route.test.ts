@@ -14,15 +14,20 @@ vi.mock('~/lib/db.server', () => ({
   db: {
     update: () => ({
       set: (v: Record<string, unknown>) => ({
-        where: () => {
-          dbState.updates.push(v)
-          return Promise.resolve()
-        },
+        where: () => ({
+          returning: () => {
+            dbState.updates.push(v)
+            return Promise.resolve([{ fromNumber: '+16025551234' }])
+          },
+        }),
       }),
     }),
   },
 }))
-vi.mock('~/lib/ivr-voicemail.server', () => ({ persistPlaceholderVoicemail: mocks.persistPlaceholderVoicemail }))
+vi.mock('~/lib/ivr-voicemail.server', () => ({
+  persistPlaceholderVoicemail: mocks.persistPlaceholderVoicemail,
+  textVoicemailAlert: vi.fn(),
+}))
 
 import { action as fallbackAction, loader as fallbackLoader } from '~/routes/api.twilio.voice-fallback'
 import { action as recordingAction } from '~/routes/api.twilio.recording-status'

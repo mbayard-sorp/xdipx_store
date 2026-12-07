@@ -19,6 +19,7 @@
  * pure UPDATE that later attaches the recording URL to this row.
  */
 import { trackEvent } from './klaviyo.server'
+import { sendSms } from './twilio.server'
 import { db } from './db.server'
 import { voicemails } from '../../db/schema'
 
@@ -120,5 +121,31 @@ export async function persistPlaceholderVoicemail(args: {
     }
   } catch (err) {
     console.error('[ivr-voicemail] failed to persist placeholder voicemail', err)
+  }
+}
+
+/**
+ * Text the owner that a voicemail recording is ready. VOICEMAIL_ALERT_PHONE is
+ * its own variable on purpose: OWNER_ALERT_PHONE would also turn ops paging by
+ * SMS back on, which the owner switched off on 2026-09-02. Unset means no text.
+ * Never throws, so a Twilio failure cannot fail the recording callback.
+ */
+export async function textVoicemailAlert(args: {
+  fromNumber: string | null
+  durationSec: string | null
+}): Promise<boolean> {
+  const to = process.env['VOICEMAIL_ALERT_PHONE']
+  if (!to) return false
+  const from =
+    args.fromNumber === null ? '' :
+    args.fromNumber === 'anonymous' ? ' from a blocked number' :
+    ` from ${args.fromNumber}`
+  const length = args.durationSec ? ` (${args.durationSec}s)` : ''
+  try {
+    await sendSms(to, `xdipx voicemail${from}${length}. Listen: https://xdipx.com/admin/voicemails`)
+    return true
+  } catch (err) {
+    console.error('[ivr-voicemail] voicemail alert text failed', err)
+    return false
   }
 }

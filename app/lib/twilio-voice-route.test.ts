@@ -172,6 +172,7 @@ describe('voice webhook — live agent archived → voicemail', () => {
     expect(res.status).toBe(200)
     expect(xml).toContain('<Record')
     expect(xml).toContain('as soon as we can') // "unavailable" intro
+    expect(xml).toContain('action="https://xdipx.com/api/twilio/record-done"')
     expect(xml).not.toContain('<ConversationRelay')
     expect(mocks.persistPlaceholderVoicemail).toHaveBeenCalledWith(
       expect.objectContaining({ reason: 'unavailable' }),
