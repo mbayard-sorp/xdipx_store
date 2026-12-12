@@ -1,5 +1,32 @@
 const BASE = 'https://a.klaviyo.com/api'
 
+/**
+ * Mirrors a subscribe or unsubscribe into the in-house email tables
+ * (migration 139) so our own list stays current while Klaviyo still takes
+ * signups. Best effort and never throws: a mirror failure must not fail the
+ * signup the customer just made. Skipped without DATABASE_URL and in tests.
+ */
+async function mirrorInhouse(
+  op: { kind: 'subscribe'; listId: string; email: string; firstName?: string | undefined }
+    | { kind: 'leave-list'; listId: string; email: string }
+    | { kind: 'unsubscribe-all'; email: string },
+): Promise<void> {
+  // Never from a test run: a local .env can point DATABASE_URL at production.
+  if (!process.env['DATABASE_URL'] || process.env['NODE_ENV'] === 'test') return
+  try {
+    const sender = await import('./email-sender.server')
+    if (op.kind === 'subscribe') {
+      await sender.upsertContact({ email: op.email, firstName: op.firstName ?? null, source: 'signup', listIds: [op.listId], resubscribe: true })
+    } else if (op.kind === 'leave-list') {
+      await sender.removeFromList(op.listId, op.email)
+    } else {
+      await sender.suppressEmail(op.email, 'unsubscribe', 'preferences')
+    }
+  } catch (err) {
+    console.error('[klaviyo.mirrorInhouse] in-house mirror failed:', op.kind, err)
+  }
+}
+
 async function klaviyoFetch<T>(
   path: string,
   method = 'GET',
@@ -80,6 +107,7 @@ export async function subscribeToList(
       },
     },
   })
+  await mirrorInhouse({ kind: 'subscribe', listId, email, firstName })
 }
 
 /**
@@ -120,6 +148,7 @@ export async function subscribeLead(opts: {
       relationships: { list: { data: { type: 'list', id: listId } } },
     },
   })
+  await mirrorInhouse({ kind: 'subscribe', listId, email: opts.email, firstName: opts.firstName })
   return profileId
 }
 
@@ -469,6 +498,7 @@ export async function unsubscribeFromList(
       },
     },
   })
+  await mirrorInhouse({ kind: 'leave-list', listId, email })
 }
 
 /**
@@ -504,6 +534,7 @@ export async function updatePreferences(
  * Swallows individual failures.
  */
 export async function unsubscribeAll(email: string): Promise<void> {
+  await mirrorInhouse({ kind: 'unsubscribe-all', email })
   for (const listId of knownListIds()) {
     try {
       await unsubscribeFromList(listId, email)

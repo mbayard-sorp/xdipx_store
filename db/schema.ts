@@ -10,6 +10,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   real,
   serial,
   smallint,
@@ -2922,6 +2923,65 @@ export const emailCampaignMetrics = pgTable('email_campaign_metrics', {
   byBlock:           jsonb('by_block').$type<Record<string, unknown>>(),
 }, t => ({
   campaignKeyIdx: index('idx_email_campaign_metrics_campaign_key').on(t.campaignKey),
+}))
+
+// In-house email sending (migration 139). Replaces Klaviyo as the sender:
+// contacts + consent, list membership, a suppression list, and one
+// email_messages row per (campaign_key, recipient) that is the queue, the
+// delivery ledger and the open/click record at once. See
+// app/lib/email-sender.server.ts and docs/store-team/inhouse-email.md.
+export const emailContacts = pgTable('email_contacts', {
+  id:               serial('id').primaryKey(),
+  email:            text('email').notNull().unique(),
+  firstName:        text('first_name'),
+  consentStatus:    text('consent_status').notNull().default('subscribed'), // subscribed|unsubscribed
+  consentSource:    text('consent_source'),
+  consentedAt:      timestamp('consented_at', { withTimezone: true }),
+  unsubscribedAt:   timestamp('unsubscribed_at', { withTimezone: true }),
+  klaviyoProfileId: text('klaviyo_profile_id'),
+  properties:       jsonb('properties').$type<Record<string, string | null>>().notNull().default({}),
+  createdAt:        timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:        timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const emailListMembers = pgTable('email_list_members', {
+  listId:    text('list_id').notNull(),
+  contactId: integer('contact_id').notNull(),
+  addedAt:   timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => ({
+  pk: primaryKey({ columns: [t.listId, t.contactId] }),
+  contactIdx: index('idx_email_list_members_contact').on(t.contactId),
+}))
+
+export const emailSuppressions = pgTable('email_suppressions', {
+  email:     text('email').primaryKey(),
+  reason:    text('reason').notNull(), // unsubscribe|bounce|complaint|manual
+  detail:    text('detail'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const emailMessages = pgTable('email_messages', {
+  id:                serial('id').primaryKey(),
+  campaignKey:       text('campaign_key').notNull(),
+  contactId:         integer('contact_id'),
+  email:             text('email').notNull(),
+  status:            text('status').notNull().default('queued'), // queued|sending|sent|failed|skipped
+  attempts:          integer('attempts').notNull().default(0),
+  providerMessageId: text('provider_message_id'),
+  error:             text('error'),
+  queuedAt:          timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
+  claimedAt:         timestamp('claimed_at', { withTimezone: true }),
+  sentAt:            timestamp('sent_at', { withTimezone: true }),
+  firstOpenedAt:     timestamp('first_opened_at', { withTimezone: true }),
+  openCount:         integer('open_count').notNull().default(0),
+  firstClickedAt:    timestamp('first_clicked_at', { withTimezone: true }),
+  clickCount:        integer('click_count').notNull().default(0),
+  bouncedAt:         timestamp('bounced_at', { withTimezone: true }),
+  complainedAt:      timestamp('complained_at', { withTimezone: true }),
+}, t => ({
+  campaignEmailUq: unique('email_messages_campaign_key_email_key').on(t.campaignKey, t.email),
+  statusIdx: index('idx_email_messages_status').on(t.status, t.id),
+  providerIdx: index('idx_email_messages_provider_id').on(t.providerMessageId),
 }))
 
 // Twilio double opt-in rows for SMS consent on the paid-lead funnel

@@ -1006,9 +1006,31 @@ export function createCronRoutes() {
       const { runEmailMetricsPull, reconcileEmailSendsFromKlaviyo } = await import('../app/lib/email-metrics-pull.server.js')
       const reconcile = await reconcileEmailSendsFromKlaviyo()
       const result = await runEmailMetricsPull()
-      res.json({ ok: true, reconcile, result })
+      // In-house sends (migration 139) need no Klaviyo key, so they run even
+      // when the Klaviyo pull above bailed out on a missing key.
+      const { runInhouseMetricsPull } = await import('../app/lib/email-metrics-pull.server.js')
+      const inhouse = await runInhouseMetricsPull()
+      res.json({ ok: true, reconcile, result, inhouse })
     } catch (err) {
       console.error('[cron/email-metrics-pull] failed:', err)
+      res.status(500).json({ ok: false, error: (err as Error).message })
+    }
+  })
+
+  /**
+   * GET|POST /cron/email-queue
+   * Schedule: every 5 minutes. Drains in-house email (email_messages) through
+   * SMTP at EMAIL_SEND_RATE_PER_SEC. Sends nothing unless the
+   * email_inhouse_send_enabled valve is on; the queue itself is only ever
+   * filled by the owner's "Send with xdipx mail" click in /admin/email.
+   */
+  cronRoute('/email-queue', async (_req, res) => {
+    try {
+      const { drainQueue } = await import('../app/lib/email-sender.server.js')
+      const result = await drainQueue()
+      res.json({ ok: true, result })
+    } catch (err) {
+      console.error('[cron/email-queue] failed:', err)
       res.status(500).json({ ok: false, error: (err as Error).message })
     }
   })
