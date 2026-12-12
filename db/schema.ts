@@ -2978,10 +2978,37 @@ export const emailMessages = pgTable('email_messages', {
   clickCount:        integer('click_count').notNull().default(0),
   bouncedAt:         timestamp('bounced_at', { withTimezone: true }),
   complainedAt:      timestamp('complained_at', { withTimezone: true }),
+  // Migration 140: flow messages carry their own content; campaign rows leave these null.
+  content:           jsonb('content').$type<Record<string, unknown>>(),
+  flowKey:           text('flow_key'), // "<flow>/<step>"
+  flowRunId:         integer('flow_run_id'),
 }, t => ({
   campaignEmailUq: unique('email_messages_campaign_key_email_key').on(t.campaignKey, t.email),
   statusIdx: index('idx_email_messages_status').on(t.status, t.id),
   providerIdx: index('idx_email_messages_provider_id').on(t.providerMessageId),
+  flowKeyIdx: index('idx_email_messages_flow_key').on(t.flowKey),
+  emailSentIdx: index('idx_email_messages_email_sent').on(t.email, t.sentAt),
+}))
+
+// In-house email flows (migration 140). One row per person per trigger; see
+// app/lib/email-flows.server.ts. status: active | completed | exited.
+export const emailFlowRuns = pgTable('email_flow_runs', {
+  id:         serial('id').primaryKey(),
+  flow:       text('flow').notNull(),
+  email:      text('email').notNull(),
+  contactId:  integer('contact_id'),
+  triggerKey: text('trigger_key').notNull(),
+  event:      jsonb('event').$type<Record<string, unknown>>().notNull().default({}),
+  step:       integer('step').notNull().default(0),
+  status:     text('status').notNull().default('active'),
+  nextAt:     timestamp('next_at', { withTimezone: true }).notNull(),
+  exitReason: text('exit_reason'),
+  createdAt:  timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:  timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => ({
+  triggerUq: unique('email_flow_runs_flow_email_trigger_key_key').on(t.flow, t.email, t.triggerKey),
+  dueIdx: index('idx_email_flow_runs_due').on(t.status, t.nextAt),
+  emailIdx: index('idx_email_flow_runs_email').on(t.email),
 }))
 
 // Twilio double opt-in rows for SMS consent on the paid-lead funnel

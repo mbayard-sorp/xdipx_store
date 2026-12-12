@@ -4,10 +4,11 @@ Owner direction 2026-12-12: Klaviyo's free tier is nearly full and we will not
 pay for it. We only need to email our customers, so we send that email
 ourselves. Amazon SES is the delivery relay, at about $0.10 per 1,000 emails.
 
-This page covers phases 0 and 1. Phase 1 moves the daily promo campaigns
-(Tue/Thu/Sat) off Klaviyo. The triggered flows (welcome, cart and browse
-abandonment, post-purchase, exit offer, back in stock, review invites) still
-run in Klaviyo until phase 2.
+This page covers phases 0 to 2. Phase 1 moves the daily promo campaigns
+(Tue/Thu/Sat) off Klaviyo. Phase 2 moves the triggered flows (welcome series,
+exit offer, cart abandonment, post-purchase) and adds the ones Klaviyo never
+sent (back in stock, review invites and reminders). Phase 3 stops writing to
+Klaviyo at all.
 
 ## How a send works
 
@@ -105,6 +106,62 @@ Each step needs your AWS account or your DNS, so none of it is automated.
     next approved daily email. From then on, stop pressing send in Klaviyo
     for daily emails.
 
+## Phase 2: the flows
+
+Each flow has its own switch on `/admin/email` under Automated flows, stored
+as `email_flow_<id>_enabled` and off by default. A flow starts and sends only
+while its switch and `email_inhouse_send_enabled` are both on.
+
+| Flow | Trigger | Emails | Replaces Klaviyo flow |
+|---|---|---|---|
+| Paid leads welcome | Signup on curious.xdipx.com | right away, day 3 | SCL5eV (live) |
+| Email list welcome | Signup to the daily email list | right away, day 3, day 7 | XpAtS7 (manual, never ran) |
+| Exit offer | Email left in the Gawk exit offer | right away | T4JM4G (live) |
+| Cart abandonment | Signed-in subscriber adds to cart | 1 hour, 24 hours | TvzW5L (live) |
+| Post-purchase | Subscriber places an order | day 3, day 14 | XCPvmX (live, has never sent) |
+| Back in stock | A waitlisted product comes back | right away | none |
+| Review invite | A review invite comes due (review-reminders cron) | right away | none |
+| Review reminder | Five days after an unanswered invite | right away | none |
+
+How it behaves:
+
+- **Same emails.** Every step renders from the templates that went to
+  Klaviyo (`klaviyo-flow-templates.ts`, `klaviyo-welcome-templates.ts`). The
+  exit offer is ported from the live Klaviyo email, which is the free-lube
+  version, not the GAWK10 copy in `scripts/klaviyo-exit-offer-setup.ts`.
+  Links say `utm_source=xdipx`.
+- **Klaviyo's filters, kept.** A placed order ends the welcome and cart runs
+  and cancels anything of theirs still queued. Smart sending skips a step
+  when the reader got any marketing email from us in the last 16 hours,
+  except the first welcome email, the exit offer and back in stock, which the
+  reader is waiting on.
+- **Consent.** Marketing flows only reach a contact that is subscribed in
+  `email_contacts` and not suppressed, checked when the run starts and before
+  every step. A flow never creates consent. Review emails are transactional,
+  so they skip the consent check, but they still carry an unsubscribe link
+  and honor it.
+- **Late steps are dropped.** A step more than 48 hours past due (the sender
+  was off, say) ends the run instead of sending a stale "still in your cart".
+- **One run per trigger.** A second add to the same cart, or a retried
+  webhook, does not start a second run.
+- **Back in stock** works from waitlist signups made after this ships: the
+  waitlist lived only as a Klaviyo event before, so earlier signups are not
+  in our tables. After the notice goes out the person leaves that product's
+  waitlist.
+
+Cutover, one flow at a time:
+
+1. Apply migration `140_inhouse_email_flows.sql`.
+2. Re-run `scripts/email-import-klaviyo.ts --apply` so recent Klaviyo
+   subscribers are in `email_contacts`. Cart abandonment and post-purchase
+   only reach people who are there.
+3. On `/admin/email`, use the flow's Send test and read every email.
+4. In Klaviyo, set the flow to manual (the table names it).
+5. Turn the flow's switch on. The page asks you to confirm step 4 first.
+
+Klaviyo still sends nothing for back in stock or reviews, so those three can
+be switched on whenever you like.
+
 ## While Klaviyo still runs
 
 - New signups keep going to Klaviyo and are also written to our
@@ -134,3 +191,12 @@ Each step needs your AWS account or your DNS, so none of it is automated.
   `email.c.$token.tsx`: the public link routes.
 - Migration `139_inhouse_email.sql`: `email_contacts`,
   `email_list_members`, `email_suppressions`, `email_messages`.
+- `app/lib/email-flows.ts`: the flow definitions, the new back-in-stock and
+  review emails, and the ported exit-offer email.
+- `app/lib/email-flows.server.ts`: start, exit on order, advance (run by
+  `/cron/email-queue` before it drains), back-in-stock fan-out, admin stats.
+- Flow triggers: `inhouseFlowHook` in `klaviyo.server.ts` (signups, add to
+  cart, placed order, waitlist, restock) and `startReviewFlow` in
+  `server/cron.ts`.
+- Migration `140_inhouse_email_flows.sql`: `email_flow_runs`, plus the
+  `content`, `flow_key` and `flow_run_id` columns on `email_messages`.

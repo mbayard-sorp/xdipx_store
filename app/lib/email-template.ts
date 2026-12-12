@@ -1,13 +1,18 @@
 /**
  * Per-recipient rendering for in-house email (migration 139).
  *
- * The daily email HTML (email-blocks.ts) was written for Klaviyo and carries
- * a small set of Klaviyo template tags. This module renders exactly that
- * subset, so the same assembled HTML can go out through our own sender:
+ * The daily email HTML (email-blocks.ts) and the flow templates
+ * (klaviyo-flow-templates.ts, klaviyo-welcome-templates.ts) were written for
+ * Klaviyo and carry a small set of Klaviyo template tags. This module renders
+ * exactly that subset, so the same HTML can go out through our own sender:
  *
- *   {{ profile.X }}                 contact property X, HTML-escaped
+ *   {{ profile.X }} / {{ person.X }} contact property X, HTML-escaped
+ *   {{ first_name }}                the contact's first name
+ *   {{ event.X }}                   property X of the event that started a flow
+ *   {{ X|default:"fallback" }}      the fallback when X is empty
  *   {{ organization.full_address }} the store's physical address
- *   {% if A or B %} … {% else %} … {% endif %}   truthiness, `or`, `== "x"`
+ *   {% if A or B %} … {% elif C %} … {% else %} … {% endif %}
+ *                                   truthiness, `or`, `== "x"`
  *   {% unsubscribe 'Label' %}       a link to our one-click unsubscribe page
  *   {% manage_preferences 'Label' %} the same page (it offers unsubscribe)
  *
@@ -20,6 +25,9 @@
 
 export interface TemplateContext {
   properties: Readonly<Record<string, string | null | undefined>>
+  /** The flow trigger's event properties (`event.X`). Absent for campaigns. */
+  event?: Readonly<Record<string, unknown>>
+  firstName?: string | null
   address: string
   unsubscribeUrl: string
   preferencesUrl: string
@@ -36,18 +44,18 @@ type Node =
   | { kind: 'text'; value: string }
   | { kind: 'var'; expr: string }
   | { kind: 'tag'; name: string; arg: string }
-  | { kind: 'if'; cond: string; then: Node[]; else: Node[] }
+  | { kind: 'if'; branches: { cond: string; body: Node[] }[]; else: Node[] }
 
 const TOKEN_RE = /\{%\s*([\s\S]*?)\s*%\}|\{\{\s*([\s\S]*?)\s*\}\}/g
 
 function parse(src: string): Node[] {
   const root: Node[] = []
-  // Stack of open if-blocks; `branch` is where children currently go.
+  // Stack of open if-blocks; children go to the last branch, or to else.
   const stack: { node: Extract<Node, { kind: 'if' }>; inElse: boolean }[] = []
   const target = (): Node[] => {
     const top = stack[stack.length - 1]
     if (!top) return root
-    return top.inElse ? top.node.else : top.node.then
+    return top.inElse ? top.node.else : (top.node.branches[top.node.branches.length - 1] as { body: Node[] }).body
   }
 
   let last = 0
@@ -65,9 +73,14 @@ function parse(src: string): Node[] {
     const arg = rest.join(' ')
     if (name === 'if') {
       if (!arg) throw new TemplateError('{% if %} with no condition')
-      const node: Extract<Node, { kind: 'if' }> = { kind: 'if', cond: arg, then: [], else: [] }
+      const node: Extract<Node, { kind: 'if' }> = { kind: 'if', branches: [{ cond: arg, body: [] }], else: [] }
       target().push(node)
       stack.push({ node, inElse: false })
+    } else if (name === 'elif') {
+      const top = stack[stack.length - 1]
+      if (!top || top.inElse) throw new TemplateError('{% elif %} without a matching {% if %}')
+      if (!arg) throw new TemplateError('{% elif %} with no condition')
+      top.node.branches.push({ cond: arg, body: [] })
     } else if (name === 'else') {
       const top = stack[stack.length - 1]
       if (!top || top.inElse) throw new TemplateError('{% else %} without a matching {% if %}')
@@ -94,11 +107,38 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
+function stringify(v: unknown): string {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'string') return v
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v)
+  return ''
+}
+
+/** `name|default:"x"` (or 'x'): the variable, and the fallback used when it is empty. */
+function splitFilter(expr: string): { name: string; fallback: string | null } {
+  const bar = expr.indexOf('|')
+  if (bar < 0) return { name: expr.trim(), fallback: null }
+  const name = expr.slice(0, bar).trim()
+  const filter = expr.slice(bar + 1).trim()
+  const m = /^default:\s*(?:"([^"]*)"|'([^']*)')$/.exec(filter)
+  if (!m) throw new TemplateError(`unsupported template filter: {{ ${expr} }}`)
+  return { name, fallback: m[1] ?? m[2] ?? '' }
+}
+
 function lookup(expr: string, ctx: TemplateContext): string {
-  if (expr === 'organization.full_address') return ctx.address
-  const m = /^profile\.([A-Za-z0-9_]+)$/.exec(expr)
-  if (m) return ctx.properties[m[1] as string] ?? ''
-  throw new TemplateError(`unsupported template variable: {{ ${expr} }}`)
+  const { name, fallback } = splitFilter(expr)
+  const value = lookupName(name, ctx)
+  return value === '' && fallback !== null ? fallback : value
+}
+
+function lookupName(name: string, ctx: TemplateContext): string {
+  if (name === 'organization.full_address') return ctx.address
+  if (name === 'first_name' || name === 'person.first_name') return ctx.firstName ?? stringify(ctx.properties['first_name'])
+  const profile = /^(?:profile|person)\.([A-Za-z0-9_]+)$/.exec(name)
+  if (profile) return ctx.properties[profile[1] as string] ?? ''
+  const event = /^event\.([A-Za-z0-9_]+)$/.exec(name)
+  if (event) return stringify(ctx.event?.[event[1] as string])
+  throw new TemplateError(`unsupported template variable: {{ ${name} }}`)
 }
 
 function evalCond(cond: string, ctx: TemplateContext): boolean {
@@ -127,9 +167,11 @@ function renderNodes(nodes: Node[], ctx: TemplateContext, opts: RenderOptions): 
         out += opts.mode === 'html' ? escapeHtml(v) : v
         break
       }
-      case 'if':
-        out += renderNodes(evalCond(n.cond, ctx) ? n.then : n.else, ctx, opts)
+      case 'if': {
+        const hit = n.branches.find((b) => evalCond(b.cond, ctx))
+        out += renderNodes(hit ? hit.body : n.else, ctx, opts)
         break
+      }
       case 'tag': {
         const isUnsub = n.name === 'unsubscribe'
         const url = isUnsub ? ctx.unsubscribeUrl : ctx.preferencesUrl

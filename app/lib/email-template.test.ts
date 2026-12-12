@@ -21,6 +21,24 @@ describe('renderTemplate', () => {
     expect(renderTemplate(src, { ...ctx, properties: {} })).toBe('')
   })
 
+  it('reads event, person and first_name, with default fallbacks', () => {
+    const flowCtx = { ...ctx, properties: { interest: 'wands' }, event: { ProductName: 'Wand <One>', Price: 49 }, firstName: 'Sam' }
+    expect(renderTemplate('{{ event.ProductName|default:"your pick" }}', flowCtx)).toBe('Wand &lt;One&gt;')
+    expect(renderTemplate('{{ event.ProductName|default:"your pick" }}', { ...flowCtx, event: {} })).toBe('your pick')
+    expect(renderTemplate("{{ event.ProductURL|default:'https://xdipx.com/' }}", flowCtx)).toBe('https://xdipx.com/')
+    expect(renderTemplate('{{ event.Price }}', flowCtx)).toBe('49')
+    expect(renderTemplate('{% if first_name %}{{ first_name }}, hi{% else %}Hi{% endif %}', flowCtx)).toBe('Sam, hi')
+    expect(renderTemplate('{% if first_name %}{{ first_name }}, hi{% else %}Hi{% endif %}', { ...flowCtx, firstName: null })).toBe('Hi')
+    expect(renderTemplate('{{ person.interest }}', flowCtx)).toBe('wands')
+  })
+
+  it('takes the first matching elif branch', () => {
+    const src = '{% if event.T == "a" %}A{% elif event.T == "b" %}B{% elif event.T == "c" %}C{% else %}Z{% endif %}'
+    const r = (T: string) => renderTemplate(src, { ...ctx, event: { T } })
+    expect([r('a'), r('b'), r('c'), r('d')]).toEqual(['A', 'B', 'C', 'Z'])
+    expect(renderTemplate('{% if event.T %}x{% elif event.U %}y{% endif %}', { ...ctx, event: {} })).toBe('')
+  })
+
   it('renders unsubscribe and preferences tags as links', () => {
     const html = renderTemplate("{% unsubscribe 'Unsubscribe' %} · {% manage_preferences 'Email preferences' %}", ctx)
     expect(html).toContain('href="https://xdipx.com/email/unsubscribe?t=abc"')
@@ -30,7 +48,9 @@ describe('renderTemplate', () => {
 
   it('throws on anything outside the supported subset', () => {
     expect(() => renderTemplate('{% for x in y %}', ctx)).toThrow(TemplateError)
-    expect(() => renderTemplate('{{ person.email }}', ctx)).toThrow(TemplateError)
+    expect(() => renderTemplate('{{ catalog.item }}', ctx)).toThrow(TemplateError)
+    expect(() => renderTemplate('{{ event.ProductName|upper }}', ctx)).toThrow(TemplateError)
+    expect(() => renderTemplate('{% elif event.x %}', ctx)).toThrow(TemplateError)
     expect(() => renderTemplate('{% if profile.a %}', ctx)).toThrow(TemplateError)
     expect(() => renderTemplate('{% endif %}', ctx)).toThrow(TemplateError)
   })

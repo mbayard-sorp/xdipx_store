@@ -15,6 +15,26 @@ function safeEqual(a: string, b: string): boolean {
  * records the error. Runs piggybacked on the nightly profit-summary cron.
  * Returns the number of rows that resolved this pass.
  */
+/**
+ * Review invites and reminders go out through the in-house review flows when
+ * those are on (app/lib/email-flows.ts). Klaviyo never had a flow for these
+ * events, so until cutover the invites were marked sent and nobody got them.
+ * Best effort: a failure here never blocks the cron's bookkeeping.
+ */
+async function startReviewFlow(
+  flow: 'review-invite' | 'review-reminder',
+  invite: { id: string; reviewerEmail: string; shopifyProductId: string; inviteToken: string; reviewerName: string },
+): Promise<void> {
+  try {
+    const flows = await import('../app/lib/email-flows.server.js')
+    if (!(await flows.flowEnabled(flow))) return
+    const event = await flows.reviewEvent(invite)
+    await flows.startFlow(flow, { email: invite.reviewerEmail, triggerKey: `invite:${invite.id}`, event })
+  } catch (err) {
+    console.error('[cron:review-reminders] in-house review flow failed', flow, invite.id, err)
+  }
+}
+
 async function drainMetaCapiFailures(): Promise<number> {
   const MAX_ATTEMPTS = 5
   try {
@@ -456,6 +476,7 @@ export function createCronRoutes() {
       let invitesSent = 0
       for (const invite of due) {
         try {
+          await startReviewFlow('review-invite', invite)
           const { trackReviewInviteSent } = await import('../app/lib/klaviyo.server.js')
           await trackReviewInviteSent({
             email:            invite.reviewerEmail,
@@ -481,6 +502,7 @@ export function createCronRoutes() {
 
       for (const invite of invites) {
         try {
+          await startReviewFlow('review-reminder', invite)
           const { trackEvent } = await import('../app/lib/klaviyo.server.js')
 
           await trackEvent(invite.reviewerEmail, 'Review Reminder Sent', {
@@ -1026,9 +1048,12 @@ export function createCronRoutes() {
    */
   cronRoute('/email-queue', async (_req, res) => {
     try {
+      // Flows first, so a step that came due is queued and goes out in this same run.
+      const { advanceFlows } = await import('../app/lib/email-flows.server.js')
+      const flows = await advanceFlows()
       const { drainQueue } = await import('../app/lib/email-sender.server.js')
       const result = await drainQueue()
-      res.json({ ok: true, result })
+      res.json({ ok: true, flows, result })
     } catch (err) {
       console.error('[cron/email-queue] failed:', err)
       res.status(500).json({ ok: false, error: (err as Error).message })
