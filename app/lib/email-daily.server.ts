@@ -2,7 +2,7 @@
  * Daily promo email assembler (ticket #14999). Composes blocks from
  * `email-blocks.ts` into one HTML + plain-text body for a single send,
  * appending the block-level UTM every product and section link carries
- * (`utm_source=klaviyo&utm_medium=email&utm_campaign=daily-YYYYMMDD&
+ * (`utm_source=xdipx&utm_medium=email&utm_campaign=daily-YYYYMMDD&
  * utm_content=<block>-<handle>`). Every product link is the canonical
  * `/products/{handle}` URL (CLAUDE.md's URL/canonical strategy); this file
  * never accepts a caller-supplied href for a product, only a handle, so a
@@ -60,8 +60,11 @@ export function campaignKey(date: string): string {
 /** No leading `?`; `amp` matches the surrounding context (`&amp;` inside an HTML
  *  attribute, `&` in the plain-text companion) — the same convention
  *  `klaviyo-flow-templates.ts`'s `utmQuery()` already uses. */
+// utm_source names the sender. It was `klaviyo` until the daily send moved
+// in-house (migration 139); attribution joins on utm_campaign and the
+// channel reads as email from utm_medium, so neither depends on the source.
 function utmQuery(date: string, content: string, amp: '&amp;' | '&'): string {
-  return `utm_source=klaviyo${amp}utm_medium=email${amp}utm_campaign=${campaignKey(date)}${amp}utm_content=${content}`
+  return `utm_source=xdipx${amp}utm_medium=email${amp}utm_campaign=${campaignKey(date)}${amp}utm_content=${content}`
 }
 
 function withUtm(absoluteUrl: string, date: string, content: string, amp: '&amp;' | '&' = '&amp;'): string {

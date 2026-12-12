@@ -136,7 +136,7 @@ curl -s -X POST "$BASE_URL/api/team/email" -H "Authorization: Bearer $TEAM_TOKEN
 The server does four things:
 
 1. Syncs each recipient's add-on properties.
-2. Assembles the HTML from the block library with block-level UTMs (`utm_source=klaviyo&utm_medium=email&utm_campaign=daily-YYYYMMDD&utm_content=<block>-<handle>`).
+2. Assembles the HTML from the block library with block-level UTMs (`utm_source=xdipx&utm_medium=email&utm_campaign=daily-YYYYMMDD&utm_content=<block>-<handle>`).
 3. Creates the Klaviyo draft, its template, and the assignment.
 4. Writes the `email_sends` row and emails the owner the review link.
 
