@@ -15,6 +15,7 @@ import { listSuggestions } from './team.server'
 import { getPipelineSetting } from './feed-processor.server'
 import { EMAIL_CAMPAIGN_PUSH_VALVE, defaultDailyCampaignPushDeps, klaviyoCampaignEditUrl, pushDailyEmailCampaign } from './klaviyo-campaigns.server'
 import { assembleDailyEmail, type EmailSection } from './email-daily.server'
+import { INHOUSE_SEND_VALVE, campaignStats, senderConfig, type CampaignDeliveryStats } from './email-sender.server'
 
 export interface EmailSendMetrics {
   recipients: number | null
@@ -55,6 +56,8 @@ export interface EmailSendRow {
    * not break on one bad historical row.
    */
   previewHtml: string | null
+  /** In-house delivery counts from email_messages (migration 139); null when this row never went through our sender. */
+  delivery: CampaignDeliveryStats | null
 }
 
 export interface EmailLedgerEntry {
@@ -79,6 +82,8 @@ export interface EmailAdminData {
   pendingCampaigns: PendingCampaignRow[]
   /** `email_campaign_push_enabled`. The push action is valve-gated regardless; this is just for the UI banner. */
   campaignPushValveOn: boolean
+  /** In-house sender readiness: the `email_inhouse_send_enabled` valve and any sender env still unset. */
+  inhouse: { valveOn: boolean; missingEnv: string[] }
 }
 
 function isPlainByBlock(value: unknown): value is Record<string, { orders: number; revenue: string }> {
@@ -143,6 +148,11 @@ export async function getEmailAdminData(): Promise<EmailAdminData> {
     listSuggestions({ team: 'email', kinds: ['campaign'], statuses: ['approved'], orderBy: 'age' }),
     getPipelineSetting(EMAIL_CAMPAIGN_PUSH_VALVE),
   ])
+  const [inhouseValve, delivery] = await Promise.all([
+    getPipelineSetting(INHOUSE_SEND_VALVE),
+    campaignStats(sends.map(s => s.campaignKey)),
+  ])
+  const cfg = senderConfig()
 
   const draftedIds = await alreadyDraftedCampaignIds(approvedCampaigns.map(r => r.id))
   const pendingCampaigns: PendingCampaignRow[] = approvedCampaigns.map(r => ({
@@ -174,6 +184,7 @@ export async function getEmailAdminData(): Promise<EmailAdminData> {
       reviewStatus: s.reviewStatus,
       reviewNotes: s.reviewNotes ?? [],
       previewHtml: renderPreviewHtml(s),
+      delivery: delivery.get(s.campaignKey) ?? null,
       metrics: m ? {
         recipients:        m.recipients,
         delivered:         m.delivered,
@@ -199,6 +210,7 @@ export async function getEmailAdminData(): Promise<EmailAdminData> {
     ledger:   ledgerRows.map(r => ({ id: r.id, ts: r.ts.toISOString(), summary: r.summary })),
     pendingCampaigns,
     campaignPushValveOn: campaignPushSetting === 'true',
+    inhouse: { valveOn: inhouseValve === 'true', missingEnv: cfg.ok ? [] : cfg.missing },
   }
 }
 

@@ -203,6 +203,10 @@
       "schedule": "0 12 * * *"
     },
     {
+      "path": "/cron/email-queue",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/cron/ads-sync-entities",
       "schedule": "45 */6 * * *"
     },

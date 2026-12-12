@@ -19,6 +19,14 @@ const mem = vi.hoisted(() => ({
   updateCalls: [] as Array<{ values: Record<string, unknown> }>,
 }))
 
+// In-house sender (migration 139): its stats query is raw SQL the table-keyed
+// stand-in below cannot serve, so stub the module at its boundary.
+vi.mock('./email-sender.server', () => ({
+  INHOUSE_SEND_VALVE: 'email_inhouse_send_enabled',
+  campaignStats: async () => new Map(),
+  senderConfig: () => ({ ok: false, missing: ['EMAIL_SMTP_HOST'] }),
+}))
+
 vi.mock('./db.server', async () => {
   const schema = await import('../../db/schema')
   function chain(getRows: () => Array<Record<string, unknown>>) {
@@ -171,6 +179,7 @@ describe('getEmailAdminData', () => {
     expect(data).toEqual({
       upcoming: [], sent: [], ledger: [],
       pendingCampaigns: [], campaignPushValveOn: false,
+      inhouse: { valveOn: false, missingEnv: ['EMAIL_SMTP_HOST'] },
     })
   })
 

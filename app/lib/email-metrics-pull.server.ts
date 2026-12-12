@@ -14,9 +14,9 @@
  * a fresh row per campaign per run rather than upserting, so metrics history
  * survives a re-pull.
  */
-import { and, eq, gte, isNotNull } from 'drizzle-orm'
+import { and, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm'
 import { db } from './db.server'
-import { emailSends, emailCampaignMetrics, orderAttribution } from '../../db/schema'
+import { emailSends, emailCampaignMetrics, emailSuppressions, orderAttribution } from '../../db/schema'
 import { getMetricIdsByName } from './klaviyo-flows.server'
 import { listKlaviyoCampaigns, previewKlaviyoCampaign, type KlaviyoCampaignResource } from './klaviyo-campaigns.server'
 
@@ -269,6 +269,55 @@ export async function runEmailMetricsPull(): Promise<EmailMetricsPullResult> {
   }
 
   return result
+}
+
+// ─── In-house sends (migration 139) ─────────────────────────────────────────
+// A campaign sent through email-sender.server.ts has no Klaviyo campaign id,
+// so the pull above skips it. Its stats live in our own email_messages rows;
+// this writes the same email_campaign_metrics shape from them, so
+// /admin/email and the email-analyst read both kinds of send identically.
+
+export async function runInhouseMetricsPull(): Promise<{ campaignsChecked: number; pulled: number; errors: string[] }> {
+  const out = { campaignsChecked: 0, pulled: 0, errors: [] as string[] }
+  const since = new Date(Date.now() - PULL_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+  const rows = await db
+    .select({ campaignKey: emailSends.campaignKey })
+    .from(emailSends)
+    .where(and(gte(emailSends.createdAt, since), isNull(emailSends.klaviyoCampaignId), eq(emailSends.status, 'sent')))
+  out.campaignsChecked = rows.length
+  if (!rows.length) return out
+
+  const { campaignStats } = await import('./email-sender.server')
+  const stats = await campaignStats(rows.map((r) => r.campaignKey))
+  for (const row of rows) {
+    const s = stats.get(row.campaignKey)
+    if (!s) continue // sent through Klaviyo by hand, not by us
+    try {
+      const [unsubs] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(emailSuppressions)
+        .where(and(eq(emailSuppressions.reason, 'unsubscribe'), eq(emailSuppressions.detail, `campaign ${row.campaignKey}`)))
+      const attribution = await orderAttributionForCampaign(row.campaignKey)
+      await db.insert(emailCampaignMetrics).values({
+        campaignKey: row.campaignKey,
+        klaviyoCampaignId: null,
+        recipients: s.sent + s.failed,
+        delivered: s.sent - s.bounced,
+        opensUnique: s.opensUnique,
+        clicksUnique: s.clicksUnique,
+        unsubscribes: unsubs?.n ?? 0,
+        spamComplaints: s.complaints,
+        bounced: s.bounced,
+        attributedOrders: attribution.attributedOrders,
+        attributedRevenue: attribution.attributedRevenue,
+        byBlock: attribution.byBlock,
+      })
+      out.pulled++
+    } catch (err) {
+      out.errors.push(`${row.campaignKey}: ${(err as Error).message}`)
+    }
+  }
+  return out
 }
 
 // ─── Reconciliation (ticket #20823) ─────────────────────────────────────────

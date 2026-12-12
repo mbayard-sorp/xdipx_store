@@ -102,6 +102,7 @@ export interface CronExpectation {
 
 /** Minutes between fires, for the cadences actually in use here. */
 const EVERY_2_MIN = 2
+const EVERY_5_MIN = 5
 const EVERY_15_MIN = 15
 const EVERY_30_MIN = 30
 const HOURLY = 60
@@ -787,6 +788,20 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
       'Pulls Klaviyo campaign stats for recent email_sends rows, joins order_attribution, writes '
       + 'email_campaign_metrics, and flips a campaign to sent. A missed day delays email-analyst\'s '
       + 'read, not anything live.',
+  },
+  {
+    route: '/cron/email-queue',
+    plane: 'vercel',
+    schedule: '*/5 * * * *',
+    periodMinutes: EVERY_5_MIN,
+    graceMinutes: 30,
+    recorded: false,
+    moneyRelevant: false,
+    ownerTeam: 'email',
+    notes:
+      'Drains the in-house email queue (email_messages) through SMTP. A no-op unless the '
+      + 'email_inhouse_send_enabled valve is on and the owner queued a campaign from /admin/email, '
+      + 'so a KV heartbeat is enough; a missed tick only delays delivery by five minutes.',
   },
   {
     route: '/cron/ads-sync-entities',

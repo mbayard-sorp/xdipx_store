@@ -78,7 +78,7 @@ describe('assembleDailyEmail', () => {
     for (const content of expected) {
       const href = hrefs.find((h) => h.includes(`utm_content=${content}`))
       expect(href, `no href found for utm_content=${content}`).toBeDefined()
-      expect(href).toContain('utm_source=klaviyo')
+      expect(href).toContain('utm_source=xdipx')
       expect(href).toContain('utm_medium=email')
       expect(href).toContain(`utm_campaign=${CAMPAIGN}`)
     }

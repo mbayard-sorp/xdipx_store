@@ -13,6 +13,7 @@ import {
 } from '~/lib/email-admin.server'
 import { ResponsiveTable } from '~/components/admin/ResponsiveTable'
 import { pushApprovedCampaign, defaultCampaignPushDeps } from '~/lib/klaviyo-campaigns.server'
+import { enqueueCampaign, sendTestEmail } from '~/lib/email-sender.server'
 
 export const meta: MetaFunction = () => [{ title: 'Email - xdipx Admin' }]
 
@@ -41,6 +42,7 @@ export interface AdminEmailActionResult {
   result?: Awaited<ReturnType<typeof pushApprovedCampaign>>
   approved?: Awaited<ReturnType<typeof approveEmailSend>>
   revised?: Awaited<ReturnType<typeof requestEmailSendChanges>>
+  message?: string
 }
 
 export async function action({ request }: ActionFunctionArgs): Promise<AdminEmailActionResult> {
@@ -78,7 +80,75 @@ export async function action({ request }: ActionFunctionArgs): Promise<AdminEmai
     return revised.ok ? { ok: true, revised } : { ok: false, error: revised.error }
   }
 
+  // In-house sender (migration 139). Both are owner-attended clicks; no
+  // routine or cron can reach enqueueCampaign.
+  if (intent === 'inhouse-test') {
+    const id = Number(form.get('id'))
+    const adminUser = await getAdminUser(request)
+    const to = String(form.get('to') ?? '').trim() || adminUser?.email || ''
+    if (!Number.isFinite(id) || id <= 0 || !to.includes('@')) return { ok: false, error: 'bad request' }
+    const r = await sendTestEmail(id, to)
+    return r.ok ? { ok: true, message: `Test sent to ${to}.` } : { ok: false, error: r.error }
+  }
+
+  if (intent === 'inhouse-send') {
+    const id = Number(form.get('id'))
+    if (!Number.isFinite(id) || id <= 0 || form.get('confirm') !== 'yes') return { ok: false, error: 'bad request' }
+    const r = await enqueueCampaign(id)
+    if (!r.ok) return { ok: false, error: r.error }
+    const k = r.klaviyoSync ? ` Checked ${r.klaviyoSync.checked} Klaviyo profiles, ${r.klaviyoSync.suppressed} not sendable.` : ''
+    return { ok: true, message: `Queued ${r.queued} (${r.alreadyQueued} already queued, ${r.suppressed} skipped as unsubscribed or suppressed).${k} Sending starts within 5 minutes.` }
+  }
+
   return { ok: false, error: 'unknown intent' }
+}
+
+function InhouseSendControls({ row, inhouse }: { row: EmailSendRow; inhouse: { valveOn: boolean; missingEnv: string[] } }) {
+  const testFetcher = useFetcher<typeof action>()
+  const sendFetcher = useFetcher<typeof action>()
+  const approved = row.reviewStatus === 'approved'
+  const d = row.delivery
+  const ready = inhouse.valveOn && inhouse.missingEnv.length === 0
+  return (
+    <div className="space-y-2 rounded-xl bg-paper-2 p-3">
+      <p className="kicker">Send with xdipx mail</p>
+      {inhouse.missingEnv.length > 0 && (
+        <p className="text-xs text-ink-3">Sender not configured: {inhouse.missingEnv.join(', ')}.</p>
+      )}
+      {!inhouse.valveOn && <p className="text-xs text-ink-3">The email_inhouse_send_enabled valve is off, so sending is disabled. Test sends still work.</p>}
+      {d && (
+        <p className="text-xs text-ink-2">
+          {d.sent} sent · {d.queued} waiting · {d.failed} failed · {d.skipped} skipped · {d.opensUnique} opened · {d.clicksUnique} clicked · {d.bounced} bounced · {d.complaints} complaints
+        </p>
+      )}
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        <testFetcher.Form method="post" className="flex flex-col gap-2 md:flex-row md:items-center">
+          <input type="hidden" name="intent" value="inhouse-test" />
+          <input type="hidden" name="id" value={row.id} />
+          <input name="to" type="email" placeholder="Test address (defaults to you)" className="rounded-full border border-line bg-paper px-3 py-2 text-sm" />
+          <button type="submit" disabled={testFetcher.state !== 'idle' || inhouse.missingEnv.length > 0} className="rounded-full border border-line px-4 py-2 text-sm text-ink disabled:opacity-50">
+            {testFetcher.state !== 'idle' ? 'Sending…' : 'Send test'}
+          </button>
+        </testFetcher.Form>
+        <sendFetcher.Form
+          method="post"
+          onSubmit={(e) => {
+            if (!window.confirm(`Send "${row.subject ?? row.campaignKey}" to everyone on the list? This can't be undone.`)) e.preventDefault()
+          }}
+        >
+          <input type="hidden" name="intent" value="inhouse-send" />
+          <input type="hidden" name="id" value={row.id} />
+          <input type="hidden" name="confirm" value="yes" />
+          <button type="submit" disabled={!ready || !approved || sendFetcher.state !== 'idle' || (d?.queued ?? 0) > 0} className="rounded-full bg-ink px-4 py-2 text-sm text-paper disabled:opacity-50">
+            {sendFetcher.state !== 'idle' ? 'Queueing…' : approved ? 'Send to list' : 'Approve first'}
+          </button>
+        </sendFetcher.Form>
+      </div>
+      {[testFetcher.data, sendFetcher.data].map((r, i) =>
+        r ? <p key={i} className={`text-xs ${r.ok ? 'text-ink-3' : 'text-coral'}`}>{r.ok ? r.message : r.error}</p> : null,
+      )}
+    </div>
+  )
 }
 
 function pct(n: number | null): string {
@@ -162,7 +232,7 @@ function ReviewStatusBadge({ reviewStatus }: { reviewStatus: string }) {
  * `blocks`, so `previewHtml` is null and the card says so plainly instead of
  * rendering an empty iframe.
  */
-function ReviewCard({ row }: { row: EmailSendRow }) {
+function ReviewCard({ row, inhouse }: { row: EmailSendRow; inhouse: { valveOn: boolean; missingEnv: string[] } }) {
   const approveFetcher = useFetcher<typeof action>()
   const changesFetcher = useFetcher<typeof action>()
   const approving = approveFetcher.state !== 'idle'
@@ -226,6 +296,8 @@ function ReviewCard({ row }: { row: EmailSendRow }) {
         )}
       </div>
 
+      <InhouseSendControls row={row} inhouse={inhouse} />
+
       <changesFetcher.Form method="post" className="flex flex-col gap-2 md:flex-row md:items-start">
         <input type="hidden" name="intent" value="request-changes" />
         <input type="hidden" name="id" value={row.id} />
@@ -250,13 +322,13 @@ function ReviewCard({ row }: { row: EmailSendRow }) {
   )
 }
 
-function ReviewSection({ rows }: { rows: EmailSendRow[] }) {
+function ReviewSection({ rows, inhouse }: { rows: EmailSendRow[]; inhouse: { valveOn: boolean; missingEnv: string[] } }) {
   if (rows.length === 0) {
     return <p className="text-sm text-ink-3">No drafted sends waiting on review.</p>
   }
   return (
     <ul className="space-y-4">
-      {rows.map(r => <ReviewCard key={r.id} row={r} />)}
+      {rows.map(r => <ReviewCard key={r.id} row={r} inhouse={inhouse} />)}
     </ul>
   )
 }
@@ -387,7 +459,7 @@ function PendingCampaignCard({ row }: { row: PendingCampaignRow }) {
 }
 
 export default function AdminEmail() {
-  const { upcoming, sent, ledger, pendingCampaigns, campaignPushValveOn } = useLoaderData<typeof loader>()
+  const { upcoming, sent, ledger, pendingCampaigns, campaignPushValveOn, inhouse } = useLoaderData<typeof loader>()
 
   const totalRecipients = sent.reduce((n, r) => n + (r.metrics?.recipients ?? 0), 0)
   const totalOrders = sent.reduce((n, r) => n + (r.metrics?.attributedOrders ?? 0), 0)
@@ -417,7 +489,7 @@ export default function AdminEmail() {
 
       <section className="space-y-3">
         <h2 className="font-display text-lg text-ink">Needs your review</h2>
-        <ReviewSection rows={upcoming} />
+        <ReviewSection rows={upcoming} inhouse={inhouse} />
       </section>
 
       <section className="space-y-3">
