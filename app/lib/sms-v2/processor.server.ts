@@ -317,6 +317,9 @@ async function runV2Turn(
   // --- Step 4: AGE_CONFIRM post-processing — Klaviyo subscribe ---
   // Fire-and-forget; non-fatal. Klaviyo is for real consents only — simulator
   // turns shouldn't pollute the marketing list.
+  // The consent itself is already in consent_log (v1 writes it). Once the
+  // email_klaviyo_retired valve is on this copy to Klaviyo writes nothing,
+  // and consent_log is the record any future SMS sender starts from.
   if (intentResult.intent === 'AGE_CONFIRM' && !(input.simulated ?? false)) {
     void subscribeToSms(phone, {
       source: 'sms_consent_yes',

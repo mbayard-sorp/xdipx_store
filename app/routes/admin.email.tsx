@@ -17,20 +17,23 @@ import { enqueueCampaign, sendFlowTestEmail, sendTestEmail } from '~/lib/email-s
 import { flowAdminData, type FlowAdminRow } from '~/lib/email-flows.server'
 import { flowValveKey, isFlowId } from '~/lib/email-flows'
 import { setPipelineSettingAudited } from '~/lib/settings.server'
+import { KLAVIYO_RETIRED_VALVE, setKlaviyoRetiredOverride } from '~/lib/klaviyo-retire.server'
+import { getPipelineSetting } from '~/lib/feed-processor.server'
 
 export const meta: MetaFunction = () => [{ title: 'Email - xdipx Admin' }]
 
 export async function loader({ request }: LoaderFunctionArgs) {
   await requireAdmin(request)
-  const [data, flows] = await Promise.all([
+  const [data, flows, klaviyoRetired] = await Promise.all([
     getEmailAdminData(),
     // Before migration 140 is applied the flow tables do not exist; show the page without them.
     flowAdminData().catch((err: unknown) => {
       console.error('[admin.email] flow data unavailable', err)
       return null
     }),
+    getPipelineSetting(KLAVIYO_RETIRED_VALVE).then((v) => v === 'true'),
   ])
-  return { ...data, flows }
+  return { ...data, flows, klaviyoRetired }
 }
 
 /**
@@ -121,6 +124,15 @@ export async function action({ request }: ActionFunctionArgs): Promise<AdminEmai
     return { ok: true, message: `${flow} turned ${on ? 'on' : 'off'}.` }
   }
 
+  if (intent === 'klaviyo-retire') {
+    const on = form.get('on') === 'true'
+    await setPipelineSettingAudited(KLAVIYO_RETIRED_VALVE, on ? 'true' : 'false', 'owner', 'admin.email:klaviyo-retire')
+    // Drop this instance's cached read so the flip applies here at once;
+    // other instances pick it up within a minute.
+    setKlaviyoRetiredOverride(null)
+    return { ok: true, message: on ? 'Klaviyo writes stopped.' : 'Klaviyo writes resumed.' }
+  }
+
   if (intent === 'flow-test') {
     const flow = String(form.get('flow') ?? '')
     const adminUser = await getAdminUser(request)
@@ -204,6 +216,35 @@ function FlowRow({ flow, ready }: { flow: FlowAdminRow; ready: boolean }) {
         r ? <p key={i} className={`text-xs ${r.ok ? 'text-ink-3' : 'text-coral'}`}>{r.ok ? r.message : r.error}</p> : null,
       )}
     </li>
+  )
+}
+
+function KlaviyoRetireSection({ retired }: { retired: boolean }) {
+  const f = useFetcher<typeof action>()
+  const confirmText = retired
+    ? 'Resume writing signups, events and properties to Klaviyo?'
+    : 'Stop every write to Klaviyo? Signups, unsubscribes, events and profile properties then live only in our own tables. Set every Klaviyo flow to manual first.'
+  return (
+    <div className="space-y-2 rounded-xl bg-paper-2 p-3">
+      <p className="text-sm text-ink-2">
+        {retired
+          ? 'Klaviyo is retired: nothing is written to it. Reads (history, metrics, the review email fallback) still work until the API key is revoked.'
+          : 'Klaviyo still receives signups, unsubscribes, events and profile properties. Our own tables get all of them too.'}
+      </p>
+      {f.data && 'error' in f.data && <p className="text-xs text-coral">{String(f.data.error)}</p>}
+      <f.Form
+        method="post"
+        onSubmit={(e) => {
+          if (!window.confirm(confirmText)) e.preventDefault()
+        }}
+      >
+        <input type="hidden" name="intent" value="klaviyo-retire" />
+        <input type="hidden" name="on" value={retired ? 'false' : 'true'} />
+        <button type="submit" disabled={f.state !== 'idle'} className="rounded-full border border-line px-4 py-2 text-sm text-ink disabled:opacity-50">
+          {retired ? 'Resume Klaviyo writes' : 'Stop writing to Klaviyo'}
+        </button>
+      </f.Form>
+    </div>
   )
 }
 
@@ -580,7 +621,7 @@ function PendingCampaignCard({ row }: { row: PendingCampaignRow }) {
 }
 
 export default function AdminEmail() {
-  const { upcoming, sent, ledger, pendingCampaigns, campaignPushValveOn, inhouse, flows } = useLoaderData<typeof loader>()
+  const { upcoming, sent, ledger, pendingCampaigns, campaignPushValveOn, inhouse, flows, klaviyoRetired } = useLoaderData<typeof loader>()
 
   const totalRecipients = sent.reduce((n, r) => n + (r.metrics?.recipients ?? 0), 0)
   const totalOrders = sent.reduce((n, r) => n + (r.metrics?.attributedOrders ?? 0), 0)
@@ -616,6 +657,11 @@ export default function AdminEmail() {
       <section className="space-y-3">
         <h2 className="font-display text-lg text-ink">Automated flows</h2>
         <FlowsSection flows={flows} inhouse={inhouse} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-lg text-ink">Klaviyo</h2>
+        <KlaviyoRetireSection retired={klaviyoRetired} />
       </section>
 
       <section className="space-y-3">

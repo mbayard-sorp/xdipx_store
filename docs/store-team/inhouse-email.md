@@ -4,11 +4,11 @@ Owner direction 2026-12-12: Klaviyo's free tier is nearly full and we will not
 pay for it. We only need to email our customers, so we send that email
 ourselves. Amazon SES is the delivery relay, at about $0.10 per 1,000 emails.
 
-This page covers phases 0 to 2. Phase 1 moves the daily promo campaigns
+This page covers phases 0 to 3. Phase 1 moves the daily promo campaigns
 (Tue/Thu/Sat) off Klaviyo. Phase 2 moves the triggered flows (welcome series,
 exit offer, cart abandonment, post-purchase) and adds the ones Klaviyo never
 sent (back in stock, review invites and reminders). Phase 3 stops writing to
-Klaviyo at all.
+Klaviyo at all, behind one switch.
 
 ## How a send works
 
@@ -162,6 +162,71 @@ Cutover, one flow at a time:
 Klaviyo still sends nothing for back in stock or reviews, so those three can
 be switched on whenever you like.
 
+## Phase 3: stop writing to Klaviyo
+
+One valve, `email_klaviyo_retired`, controlled from the Klaviyo section of
+`/admin/email`. A missing row reads as off, so shipping the code changed
+nothing. Turning it off again is the rollback.
+
+With it on:
+
+- Every Klaviyo write is skipped and logged (`[klaviyo] Klaviyo retired,
+  skipped POST /events/`). That covers profile imports, list subscribe and
+  unsubscribe, every event (viewed product, added to cart, started checkout,
+  placed order, wishlist, reviews, back in stock), profile properties, SMS
+  subscribe, and campaign or template creation. The guard sits in each Klaviyo
+  fetch helper (`app/lib/klaviyo-retire.server.ts`), so a new caller is
+  covered without remembering to check.
+- Reads keep working: the metrics pull, the consent sync before a send, and
+  the review email fallback. They stop when the API key is revoked.
+- The two Klaviyo campaign pushes return `klaviyo-retired` instead of making
+  a draft.
+- The voicemail alert comes to the owner inbox through Zoho
+  (`sendOwnerEmail`, class `inbox`) instead of a Klaviyo event. The SMS alert
+  fires either way.
+
+What moved to our tables whether or not the valve is on:
+
+- `/account/preferences` reads and writes `email_list_members`,
+  `email_contacts` and `email_suppressions`
+  (`app/lib/email-preferences.server.ts`). A row counts as on only when the
+  contact is on the list, is subscribed, and is not suppressed. The waitlist
+  row also counts the per-product `waitlist:<handle>` lists, and turning it
+  off clears them. Our write has to succeed or the customer sees an error;
+  the Klaviyo copy after it is best effort.
+- Account deletion keeps the address on the suppression list and clears the
+  name, profile properties and list memberships.
+- The "Tell us about you" fields and the wishlist handles merge into
+  `email_contacts.properties`. A profile save never creates a contact,
+  because saving a profile is not consent to email.
+
+What has no in-house replacement, on purpose:
+
+- Behavior events nothing of ours reads: viewed product, started checkout,
+  wishlist added or removed, review submitted or approved. They stop.
+- SMS consent stays in `consent_log`, where it was already written. Klaviyo
+  sent no SMS for us. A future SMS sender starts from that log.
+- The review email fallback finds a buyer's email through Klaviyo's mirrored
+  Fulfilled Order event, because Shopify redacts it on our plan. Once the key
+  is revoked those orders get no invite.
+
+### Cutover order
+
+1. Every phase 2 flow you want is on, and each matching Klaviyo flow is set
+   to manual.
+2. Re-run the Klaviyo import (`scripts/email-import-klaviyo.ts`) so the last
+   signups and unsubscribes made in Klaviyo are ours.
+3. Flip "Stop writing to Klaviyo" on `/admin/email`.
+4. Watch a week of signups land in `email_contacts` and the logs show skipped
+   writes and no errors.
+5. After a 30-day soak, revoke the Klaviyo API key and remove the Klaviyo
+   code and `KLAVIYO_*` env vars. That is a separate change, and you approve
+   it first.
+   Remove `KLAVIYO_API_KEY` from the env at the same moment you revoke it:
+   with the variable unset the pre-send consent sync is skipped, but with a
+   dead key still set it fails, and a failed sync makes the send refuse to
+   run.
+
 ## While Klaviyo still runs
 
 - New signups keep going to Klaviyo and are also written to our
@@ -171,8 +236,7 @@ be switched on whenever you like.
 - An unsubscribe made in a Klaviyo flow email reaches us when the next Send
   to list re-reads the audience. If that read fails, the send refuses to run
   rather than guess.
-- Klaviyo still counts signups as profiles. Phase 3 stops the Klaviyo writes
-  entirely.
+- Klaviyo still counts signups as profiles until the phase 3 valve is on.
 
 ## Code map
 
@@ -198,5 +262,9 @@ be switched on whenever you like.
 - Flow triggers: `inhouseFlowHook` in `klaviyo.server.ts` (signups, add to
   cart, placed order, waitlist, restock) and `startReviewFlow` in
   `server/cron.ts`.
+- `app/lib/klaviyo-retire.server.ts`: the `email_klaviyo_retired` valve and
+  the write guard every Klaviyo fetch helper calls.
+- `app/lib/email-preferences.server.ts`: preferences, unsubscribe from
+  everything, account-delete forgetting, profile property merge.
 - Migration `140_inhouse_email_flows.sql`: `email_flow_runs`, plus the
   `content`, `flow_key` and `flow_run_id` columns on `email_messages`.

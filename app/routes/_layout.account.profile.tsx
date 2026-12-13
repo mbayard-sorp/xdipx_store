@@ -235,7 +235,9 @@ export async function action({ request }: ActionFunctionArgs) {
       await db.insert(customerAnniversaries).values(annivRows)
     }
 
-    void updateProfileProperties(profile.email, {
+    // Awaited: Vercel drops work left running after the response. Our own
+    // contact gets these first; the Klaviyo copy is best effort and never throws.
+    await updateProfileProperties(profile.email, {
       gender_identity:     genderIdentity,
       relationship_status: relationshipStatus,
       date_of_birth:       dateOfBirth,

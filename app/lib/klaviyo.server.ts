@@ -1,3 +1,5 @@
+import { skipKlaviyoWrite } from './klaviyo-retire.server'
+
 const BASE = 'https://a.klaviyo.com/api'
 
 /**
@@ -9,7 +11,8 @@ const BASE = 'https://a.klaviyo.com/api'
 async function mirrorInhouse(
   op: { kind: 'subscribe'; listId: string; email: string; firstName?: string | undefined }
     | { kind: 'leave-list'; listId: string; email: string }
-    | { kind: 'unsubscribe-all'; email: string },
+    | { kind: 'unsubscribe-all'; email: string }
+    | { kind: 'properties'; email: string; properties: Record<string, string | null> },
 ): Promise<void> {
   // Never from a test run: a local .env can point DATABASE_URL at production.
   if (!process.env['DATABASE_URL'] || process.env['NODE_ENV'] === 'test') return
@@ -19,6 +22,9 @@ async function mirrorInhouse(
       await sender.upsertContact({ email: op.email, firstName: op.firstName ?? null, source: 'signup', listIds: [op.listId], resubscribe: true })
     } else if (op.kind === 'leave-list') {
       await sender.removeFromList(op.listId, op.email)
+    } else if (op.kind === 'properties') {
+      const { mergeContactProperties } = await import('./email-preferences.server')
+      await mergeContactProperties(op.email, op.properties)
     } else {
       await sender.suppressEmail(op.email, 'unsubscribe', 'preferences')
     }
@@ -78,6 +84,7 @@ async function klaviyoFetch<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
+  if (await skipKlaviyoWrite(method, path, 'klaviyo')) return {} as T
   const init: RequestInit = {
     method,
     headers: {
@@ -610,6 +617,7 @@ export async function updateProfileProperties(
   email: string,
   properties: Record<string, string | null>,
 ): Promise<void> {
+  await mirrorInhouse({ kind: 'properties', email, properties })
   try {
     const profile = await getProfileByEmail(email)
     if (!profile) {
@@ -672,6 +680,11 @@ export async function syncWishlistProfileProperty(
   email: string,
   handles: string[],
 ): Promise<void> {
+  await mirrorInhouse({
+    kind: 'properties',
+    email,
+    properties: { wishlist_handles: JSON.stringify(handles), wishlist_count: String(handles.length) },
+  })
   try {
     const profile = await getProfileByEmail(email)
     if (!profile) {

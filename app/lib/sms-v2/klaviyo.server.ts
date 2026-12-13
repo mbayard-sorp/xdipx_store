@@ -10,6 +10,8 @@
  * Failure is always non-fatal — callers should catch or fire-and-forget.
  */
 
+import { skipKlaviyoWrite } from '../klaviyo-retire.server'
+
 const BASE = 'https://a.klaviyo.com/api'
 
 async function klaviyoFetch<T>(
@@ -17,6 +19,7 @@ async function klaviyoFetch<T>(
   method = 'POST',
   body?: unknown,
 ): Promise<T> {
+  if (await skipKlaviyoWrite(method, path, 'klaviyo-sms')) return {} as T
   const init: RequestInit = {
     method,
     headers: {

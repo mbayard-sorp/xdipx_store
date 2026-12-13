@@ -25,7 +25,7 @@ import { voicemails } from '../../db/schema'
 
 export type VoicemailGateReason = 'after_hours' | 'anonymous' | 'unavailable' | 'fallback'
 
-// Internal admin summaries — shown in /admin/voicemails and the Klaviyo notify
+// Internal admin summaries — shown in /admin/voicemails and the voicemail notify
 // email to the team, never spoken to the caller. Nothing transcribes the raw
 // recording at record time, so the summary points staff at the audio.
 const PLACEHOLDER_SUMMARIES: Record<VoicemailGateReason, string> = {
@@ -56,6 +56,10 @@ export async function notifyVoicemailReceived(payload: VoicemailNotifyPayload): 
     console.warn('[ivr-voicemail] ADMIN_NOTIFICATION_EMAIL not set — skipping Klaviyo notify')
     return false
   }
+  // Once Klaviyo is retired the event would go nowhere, so the alert comes
+  // straight to the owner inbox instead. The SMS alert fires either way.
+  const { klaviyoWritesRetired } = await import('./klaviyo-retire.server')
+  if (await klaviyoWritesRetired()) return emailVoicemailToOwner(payload)
   try {
     await trackEvent(adminEmail, 'IVR Voicemail Received', {
       call_sid: payload.callSid,
@@ -68,6 +72,28 @@ export async function notifyVoicemailReceived(payload: VoicemailNotifyPayload): 
     return true
   } catch (err) {
     console.error('[ivr-voicemail] klaviyo notify failed', err)
+    return false
+  }
+}
+
+async function emailVoicemailToOwner(payload: VoicemailNotifyPayload): Promise<boolean> {
+  try {
+    const { escapeHtml, sendOwnerEmail } = await import('./owner-alerts.server')
+    const rows: [string, string | null][] = [
+      ['From', payload.fromNumber],
+      ['Callback', payload.callbackNumber],
+      ['Order', payload.contextOrderNumber],
+      ['Summary', payload.summary],
+      ['Call', payload.callSid],
+    ]
+    const html = `<p>A voicemail just came in.</p><table>${rows
+      .filter(([, v]) => v)
+      .map(([k, v]) => `<tr><td><b>${k}</b></td><td>${escapeHtml(v ?? '')}</td></tr>`)
+      .join('')}</table><p><a href="https://xdipx.com/admin/voicemails">Listen in admin</a></p>`
+    const res = await sendOwnerEmail(`xdipx voicemail from ${payload.fromNumber}`, html, { escalation: 'inbox' })
+    return res.sent
+  } catch (err) {
+    console.error('[ivr-voicemail] owner email notify failed', err)
     return false
   }
 }
