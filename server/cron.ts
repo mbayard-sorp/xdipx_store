@@ -210,7 +210,12 @@ export function createCronRoutes() {
           payload,
         })
 
-        await recordCronRun({
+        // A handler that stood down to leave Neon asleep (OFF_TICK_SKIP) gets
+        // the KV heartbeat only: a cron_runs INSERT would wake Neon for a row
+        // that says nothing happened, which is the whole cost the skip avoids.
+        const { OFF_TICK_SKIP } = await import('../app/lib/neon-quiet.js')
+        const offTick = (payload as { skipped?: unknown } | null)?.skipped === OFF_TICK_SKIP
+        if (!offTick) await recordCronRun({
           route,
           startedAt,
           finishedAt: new Date(),
@@ -1045,14 +1050,32 @@ export function createCronRoutes() {
    * SMTP at EMAIL_SEND_RATE_PER_SEC. Sends nothing unless the
    * email_inhouse_send_enabled valve is on; the queue itself is only ever
    * filled by the owner's "Send with xdipx mail" click in /admin/email.
+   *
+   * Negative cache, same pattern as the two 2-minute pollers: when the last
+   * drain found the valve off or nothing queued, skip Neon entirely. Before
+   * this, the valve read alone ran every 5 minutes and kept Neon compute from
+   * ever suspending (awake 65h straight after #2090 shipped).
    */
   cronRoute('/email-queue', async (_req, res) => {
     try {
+      const { kvGet, kvSet, kvDel, KV_KEYS } = await import('../app/lib/kv.server.js')
+      if ((await kvGet(KV_KEYS.emailQueueIdle)) != null) {
+        res.json({ ok: true, skipped: 'idle' })
+        return
+      }
       // Flows first, so a step that came due is queued and goes out in this same run.
-      const { advanceFlows } = await import('../app/lib/email-flows.server.js')
+      const { advanceFlows, flowIdleTtlSeconds } = await import('../app/lib/email-flows.server.js')
       const flows = await advanceFlows()
       const { drainQueue } = await import('../app/lib/email-sender.server.js')
       const result = await drainQueue()
+      // drainQueue marks the queue idle for an hour when it finds nothing to
+      // send. A flow step due sooner shortens that, or cancels it when due
+      // within one tick, so the negative cache never delays a flow email.
+      if (!flows.skipped && (await kvGet(KV_KEYS.emailQueueIdle)) != null) {
+        const ttl = flowIdleTtlSeconds(flows.nextDueAt, new Date(), 60 * 60)
+        if (ttl === null) await kvDel(KV_KEYS.emailQueueIdle)
+        else await kvSet(KV_KEYS.emailQueueIdle, Date.now(), ttl)
+      }
       res.json({ ok: true, flows, result })
     } catch (err) {
       console.error('[cron/email-queue] failed:', err)
@@ -1345,7 +1368,16 @@ export function createCronRoutes() {
       const q = req.query as Record<string, unknown>
       const flag = (v: unknown) => v === '1' || v === 'true'
       const dryRun = flag(q['dryRun']) || flag(q['dry'])
-      const { runReleaseEngineCycle } = await import('../app/lib/release-engine.server.js')
+      const { runReleaseEngineCycle, hasPendingReleaseMerge } = await import('../app/lib/release-engine.server.js')
+      // Every 15 minutes while a merge waits on its deploy and smoke (that is
+      // the revert latency), otherwise hourly: the cycle reads Neon from its
+      // first line, and four wakes an hour kept the compute from suspending.
+      // Manual POSTs and dry runs always run.
+      const { isTopOfHourTick, OFF_TICK_SKIP } = await import('../app/lib/neon-quiet.js')
+      if (req.method === 'GET' && !dryRun && !isTopOfHourTick() && !(await hasPendingReleaseMerge())) {
+        res.json({ ok: true, skipped: OFF_TICK_SKIP })
+        return
+      }
       const result = await runReleaseEngineCycle({ dryRun })
       res.status(result.ok ? 200 : 503).json(result)
     } catch (err) {
@@ -1450,6 +1482,16 @@ export function createCronRoutes() {
       if (rawSha && !sha) {
         res.status(400).json({ error: 'sha must be a full 40-character commit hash' })
         return
+      }
+      // Same cadence rule as the release engine: every tick while a merge is
+      // deploying (that is when main goes red), otherwise hourly.
+      if (req.method === 'GET' && !dryRun && !sha) {
+        const { isTopOfHourTick, OFF_TICK_SKIP } = await import('../app/lib/neon-quiet.js')
+        const { hasPendingReleaseMerge } = await import('../app/lib/release-engine.server.js')
+        if (!isTopOfHourTick() && !(await hasPendingReleaseMerge())) {
+          res.json({ ok: true, skipped: OFF_TICK_SKIP })
+          return
+        }
       }
       const { runMainCiWatch } = await import('../app/lib/main-ci-watch.server.js')
       const result = await runMainCiWatch({ dryRun, sha })

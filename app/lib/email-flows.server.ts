@@ -113,7 +113,9 @@ export async function startFlow(
     })
     .onConflictDoNothing()
     .returning({ id: emailFlowRuns.id })
-  return row ? { started: true, runId: row.id } : { started: false, reason: 'duplicate' }
+  if (!row) return { started: false, reason: 'duplicate' }
+  await wakeEmailQueue()
+  return { started: true, runId: row.id }
 }
 
 /** Klaviyo's "has not placed an order" filter, applied the moment the order lands. */
@@ -183,6 +185,32 @@ export interface AdvanceResult {
   smartSkipped: number
   completed: number
   exited: Record<string, number>
+  /** When the earliest still-active run comes due, so the cron's idle skip never outlasts it. */
+  nextDueAt?: string | null
+}
+
+/**
+ * How long /cron/email-queue may skip the database once the send queue is
+ * empty. Flow steps come due on their own clock while the queue sits empty,
+ * so the idle window ends at the next due step. Null means do not skip at all:
+ * a step is due within one cron tick.
+ */
+export function flowIdleTtlSeconds(nextDueAt: string | null | undefined, now: Date, capSeconds: number): number | null {
+  if (!nextDueAt) return capSeconds
+  const secs = Math.floor((new Date(nextDueAt).getTime() - now.getTime()) / 1000)
+  if (!Number.isFinite(secs)) return capSeconds
+  if (secs < 300) return null
+  return Math.min(secs, capSeconds)
+}
+
+/** Clears the email queue's idle flag so the cron advances a run that was just started. */
+async function wakeEmailQueue(): Promise<void> {
+  try {
+    const { kvDel, KV_KEYS } = await import('./kv.server')
+    await kvDel(KV_KEYS.emailQueueIdle)
+  } catch (err) {
+    console.error('[email-flows] could not clear the queue idle flag', err)
+  }
 }
 
 interface DueRun {
@@ -272,6 +300,9 @@ export async function advanceFlows(opts: { now?: Date; limit?: number } = {}): P
       result.completed++
     }
   }
+  const next = await db.execute(sql`select min(next_at) as next_at from email_flow_runs where status = 'active'`)
+  const nextAt = ((next as unknown as { rows?: { next_at: string | Date | null }[] }).rows ?? [])[0]?.next_at ?? null
+  result.nextDueAt = nextAt ? new Date(nextAt).toISOString() : null
   return result
 }
 

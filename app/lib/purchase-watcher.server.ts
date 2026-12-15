@@ -34,6 +34,7 @@ import { and, inArray, isNull, lt } from 'drizzle-orm'
 
 import { db } from './db.server'
 import { kvGet, kvSet } from './kv.server'
+import { isTopOfHourTick } from './neon-quiet'
 import { ga4PurchaseOutbox, metaCapiOutbox, orderLineItems } from '../../db/schema'
 
 /** Recent-order window for the ground-truth scan (check 3), minutes. */
@@ -79,6 +80,13 @@ export interface PurchaseWatchInputs {
   staleGa4OrderIds: string[]
   /** True when the fallback-stub marker appeared in recent logs. */
   stubMarkerSeen: boolean
+  /**
+   * False when this run skipped the stale-outbox queries (checks 1 and 2) to
+   * leave Neon asleep. The P1 decision then makes no claim and carries the
+   * prior fingerprint forward, exactly as `recentPaidOrders: null` does for
+   * check 3. Omitted means checked.
+   */
+  staleChecked?: boolean
   /** Prior persisted state. */
   prior: PurchaseWatchState
 }
@@ -106,6 +114,7 @@ function fingerprint(ids: string[]): string {
  */
 export function evaluatePurchaseWatch(input: PurchaseWatchInputs): PurchaseWatchDecision {
   const { recentPaidOrders, gapOrderIds, staleCapiOrderIds, staleGa4OrderIds, stubMarkerSeen, prior } = input
+  const staleChecked = input.staleChecked !== false
 
   // ── Check 3: recent-order gap (only when Shopify confirmed live sales) ──────
   // `null` scanned = unknown this run; leave the strike count untouched rather
@@ -137,7 +146,7 @@ export function evaluatePurchaseWatch(input: PurchaseWatchInputs): PurchaseWatch
   const p1HasNews = staleAll.length > 0 && p1Fingerprint !== prior.p1Fingerprint
   // A live P0 already pages the urgent owner; don't stack a P1 email on top of
   // it in the same run. P1 will surface on a later run if it persists.
-  const p1Alert = p1HasNews && !p0Alert
+  const p1Alert = staleChecked && p1HasNews && !p0Alert
 
   const p1Reasons: string[] = []
   if (staleCapiOrderIds.length > 0) {
@@ -155,7 +164,9 @@ export function evaluatePurchaseWatch(input: PurchaseWatchInputs): PurchaseWatch
       p0Alerted: webhookDead,
       // Advance the P1 fingerprint only when we actually emailed, so a set that
       // grows later still re-alerts, but the identical set does not.
-      p1Fingerprint: p1Alert ? p1Fingerprint : (staleAll.length > 0 ? prior.p1Fingerprint : ''),
+      p1Fingerprint: !staleChecked
+        ? prior.p1Fingerprint
+        : p1Alert ? p1Fingerprint : (staleAll.length > 0 ? prior.p1Fingerprint : ''),
     },
     p0Alert,
     p0Reason: p0Reasons.join(' '),
@@ -164,12 +175,30 @@ export function evaluatePurchaseWatch(input: PurchaseWatchInputs): PurchaseWatch
   }
 }
 
+/**
+ * Whether this run should query the outbox tables for stuck sends (checks 1
+ * and 2). Those two queries were the only Neon reads on a quiet tick, and a
+ * 15-minute Neon read is enough on its own to keep the compute from ever
+ * suspending (docs/store-team/neon-burn-runbook.md).
+ *
+ * So the outbox is read every tick while Shopify reports recent paid orders
+ * (or when that count is unknown), and otherwise once an hour, on the first
+ * tick of the hour. A stuck send is by definition over STALE_MINUTES old, so
+ * on a quiet store the hourly read adds at most one hour to a P1 email; it
+ * never delays the P0 checks, which still run every tick.
+ */
+export function shouldCheckStaleOutbox(recentPaidOrders: number | null, now: number): boolean {
+  if (recentPaidOrders === null || recentPaidOrders > 0) return true
+  return isTopOfHourTick(now)
+}
+
 export interface PurchaseWatchRunResult {
   scanned: number | null
   gapOrderIds: string[]
   staleCapi: number
   staleGa4: number
   stubMarkerSeen: boolean
+  staleChecked: boolean
   gapStrikes: number
   p0Alerted: boolean
   p1Alerted: boolean
@@ -246,9 +275,10 @@ async function detectStubMarker(): Promise<boolean> {
 export async function runPurchaseWatcher(now: number = Date.now()): Promise<PurchaseWatchRunResult> {
   const staleBefore = new Date(now - STALE_MINUTES * 60_000)
 
-  const [prior, recentIds, staleCapiRows, staleGa4Rows] = await Promise.all([
-    loadState(),
-    fetchRecentPaidOrderIds(now),
+  const [prior, recentIds] = await Promise.all([loadState(), fetchRecentPaidOrderIds(now)])
+  const staleChecked = shouldCheckStaleOutbox(recentIds === null ? null : recentIds.length, now)
+
+  const [staleCapiRows, staleGa4Rows] = !staleChecked ? [[], []] : await Promise.all([
     db.select({ id: metaCapiOutbox.orderId })
       .from(metaCapiOutbox)
       .where(and(isNull(metaCapiOutbox.resolvedAt), lt(metaCapiOutbox.createdAt, staleBefore)))
@@ -277,6 +307,7 @@ export async function runPurchaseWatcher(now: number = Date.now()): Promise<Purc
     staleCapiOrderIds,
     staleGa4OrderIds,
     stubMarkerSeen,
+    staleChecked,
     prior,
   })
 
@@ -310,6 +341,7 @@ export async function runPurchaseWatcher(now: number = Date.now()): Promise<Purc
     staleCapi: staleCapiOrderIds.length,
     staleGa4: staleGa4OrderIds.length,
     stubMarkerSeen,
+    staleChecked,
     gapStrikes: decision.next.gapStrikes,
     p0Alerted: decision.p0Alert,
     p1Alerted: decision.p1Alert,

@@ -434,6 +434,11 @@ async function fetchReconcileOrders(search: string): Promise<AdminOrdersResponse
   }
 }
 
+/** Order ids known to have a resolved ledger row, among the last window's orders. */
+const RESOLVED_CACHE_KEY = 'purchase-capi:reconcile:resolved-ids'
+/** Outlives the 26h reconcile window, so an order never needs re-proving inside it. */
+const RESOLVED_CACHE_TTL_SECONDS = 27 * 3600
+
 export async function reconcilePurchases(
   opts: { sinceHours?: number; dryRun?: boolean } = {},
 ): Promise<ReconcileResult> {
@@ -458,6 +463,15 @@ export async function reconcilePurchases(
 
   const ids = orders.map(o => numericOrderId(o.id))
 
+  // Resolved is permanent, so remember it in KV. When every order in the
+  // window is already known resolved there is nothing to fix, and the ledger
+  // read below is skipped: a quiet day with one old order no longer wakes
+  // Neon every 15 minutes for 26 hours.
+  const { kvGet, kvSet } = await import('./kv.server')
+  const cached = await kvGet<string[]>(RESOLVED_CACHE_KEY).catch(() => null)
+  const known = new Set(Array.isArray(cached) ? cached : [])
+  if (ids.every(id => known.has(id))) return out
+
   // Only a RESOLVED row proves delivery. An unresolved row means a previous
   // attempt did not land, so it stays a gap and gets retried here.
   let resolved = new Set<string>()
@@ -467,6 +481,9 @@ export async function reconcilePurchases(
       .from(metaCapiOutbox)
       .where(inArray(metaCapiOutbox.orderId, ids))
     resolved = new Set(rows.filter(r => r.resolvedAt != null).map(r => r.orderId))
+    if (!dryRun) {
+      await kvSet(RESOLVED_CACHE_KEY, ids.filter(id => resolved.has(id)), RESOLVED_CACHE_TTL_SECONDS).catch(() => {})
+    }
   } catch (err) {
     // A ledger read failure must not cause a send storm. Bail rather than
     // treat every order as a gap.

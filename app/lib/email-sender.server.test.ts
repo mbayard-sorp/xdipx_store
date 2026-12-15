@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./db.server', () => ({ db: {} }))
 vi.mock('./feed-processor.server', () => ({ getPipelineSetting: vi.fn(async () => null) }))
+const kvSet = vi.fn(async () => {})
+vi.mock('./kv.server', () => ({ kvSet: (...a: unknown[]) => kvSet(...(a as [])), kvDel: vi.fn(async () => {}), KV_KEYS: { emailQueueIdle: 'email:queue:idle' } }))
 
-import { parseProviderMessageId, personalize, renderCampaign, senderConfig } from './email-sender.server'
+import { drainQueue, parseProviderMessageId, personalize, renderCampaign, senderConfig } from './email-sender.server'
 import { readClickToken, readUnsubscribeToken } from './email-tokens.server'
 import type { EmailSection } from './email-daily.server'
 
@@ -105,5 +107,14 @@ describe('renderFlowMessage', () => {
     expect(() =>
       renderFlowMessage({ subject: '{{ event.Nothing }}', preview: '', html: '<body></body>', text: '' }, { id: 1, email: 'a@b.co', campaignKey: 'k', properties: {} }, cfg),
     ).toThrow()
+  })
+})
+
+describe('drainQueue negative cache', () => {
+  it('marks the queue idle when the valve is off, so the cron stops waking Neon', async () => {
+    kvSet.mockClear()
+    const r = await drainQueue()
+    expect(r.skipped).toBe('valve-off')
+    expect(kvSet).toHaveBeenCalledWith('email:queue:idle', expect.any(Number), 3600)
   })
 })

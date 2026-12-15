@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   evaluatePurchaseWatch,
+  shouldCheckStaleOutbox,
   type PurchaseWatchInputs,
   type PurchaseWatchState,
 } from '~/lib/purchase-watcher.server'
@@ -131,5 +132,32 @@ describe('evaluatePurchaseWatch — stale send failures are P1 email, deduped', 
     const d = evaluatePurchaseWatch(inputs({ stubMarkerSeen: true, staleCapiOrderIds: ['a'] }))
     expect(d.p0Alert).toBe(true)
     expect(d.p1Alert).toBe(false)
+  })
+})
+
+describe('stale-outbox reads skip Neon on a quiet store', () => {
+  const at = (iso: string) => Date.parse(iso)
+
+  it('reads every tick while Shopify reports recent paid orders, or the count is unknown', () => {
+    expect(shouldCheckStaleOutbox(2, at('2026-12-15T10:30:00Z'))).toBe(true)
+    expect(shouldCheckStaleOutbox(null, at('2026-12-15T10:45:00Z'))).toBe(true)
+  })
+
+  it('with no recent orders, reads only on the first tick of the hour', () => {
+    expect(shouldCheckStaleOutbox(0, at('2026-12-15T10:00:20Z'))).toBe(true)
+    expect(shouldCheckStaleOutbox(0, at('2026-12-15T10:15:00Z'))).toBe(false)
+    expect(shouldCheckStaleOutbox(0, at('2026-12-15T10:45:59Z'))).toBe(false)
+  })
+
+  it('a skipped stale check never emails and never forgets what it already emailed', () => {
+    const prior: PurchaseWatchState = { ...CLEAN, p1Fingerprint: 'o1,o2' }
+    const d = evaluatePurchaseWatch(inputs({ staleChecked: false, prior }))
+    expect(d.p1Alert).toBe(false)
+    expect(d.next.p1Fingerprint).toBe('o1,o2')
+  })
+
+  it('a skipped stale check still pages on the stub marker', () => {
+    const d = evaluatePurchaseWatch(inputs({ staleChecked: false, stubMarkerSeen: true }))
+    expect(d.p0Alert).toBe(true)
   })
 })
