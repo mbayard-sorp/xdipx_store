@@ -312,6 +312,7 @@ extend freely — additions need a slug, problem, and target query):
 | 39 | will-anyone-know-i-ordered-a-sex-toy | Someone has a full cart and a settled mind and stalls at checkout, not over the product but over two things they cannot inspect in advance: what the box and its label will say when it lands somewhere other people can see it, and what the line on the card statement will read. Sellers answer with a wink ("discreet shipping") rather than a specification, which gives the reader nothing to plan around and quietly confirms the premise that the purchase is something to hide, so the reader buys down to the smallest deniable thing on the page or abandons the cart and keeps the question | "will anyone know if I order a sex toy online" |
 
 | 40 | what-to-say-when-a-sex-toy-you-were-given-doesnt-work | A partner gave the reader a sex toy. They said thank you and meant it about the gesture, then used it and found the object wrong for them: too strong, in the wrong place, the wrong category of sensation, or simply uncomfortable. Two things separate this from disliking a toy they chose. They did not choose it, so there is no reasoning of their own to debug and no way to read what the giver was aiming at, and the gift arrived finished with a person attached, so "I do not like it" parses as a verdict on the chooser rather than a fact about an object. The polite yes is the cheapest move on the night and gets more expensive every week it stands, so the toy goes in a drawer, the giver believes it landed and plans the next one on that basis, and neither of them can raise it without reopening the yes † | "my partner gave me a sex toy I don't like what do I say" |
+| 41 | how-do-you-ask-for-a-sex-toy-as-a-gift | The reader has already settled the wanting and picked the object. The stall is the ASK. Saying it out loud converts a private want into a request someone else has to fund, shop for and interpret, and it arrives attached to an occasion (a birthday, a shared wish list, a family gift exchange) where the reader controls neither who hears it nor what gets inferred from it. Asking also hands over the choosing, so the reader risks receiving the wrong object and then owing the polite yes. The usual moves all make it worse: hinting transfers the whole interpretation job to someone with no vocabulary for the category, "anything from that site" is a request for a surprise, and quietly buying it alone solves the object and leaves the sentence unsaid | "how do I ask for a sex toy as a gift" |
 
 † = health-adjacent; the "worth seeing a clinician if…" line, with its tier, is mandatory (see above).
 
@@ -599,3 +600,41 @@ row whose clinician block rests on a source an adjacent post already used:
   check each sentence back against the source so the rewrite cannot loosen a bound. Two residual
   hits after the rewrite were the reviewer credential string and the few-hours external-injury
   allowance; both re-worded with the credential and the bound intact.
+
+Row 41 was authored by content run 2296 (2026-12-15). By that run the bank was spent again: rows
+1-14, 16-24, 27, 28 and 30-40 all had published posts (38 published `real-talk` slugs verified in
+Sanity), rows 25, 26 and 29 are retired from the rotation, row 15 is still parked, and the
+`seoContentBrief` queue again held no `real-talk` brief at all (its five queued rows were three
+`wellness-basics` and two `guides`). Row 41 targets the REQUESTER, which no row covered. It is
+distinct from row 35 and the published `is-it-ok-to-give-your-partner-a-sex-toy-as-a-gift`, which is
+giver-side at the moment of handover; from row 40 and the published
+`what-to-say-when-a-sex-toy-you-were-given-doesnt-work`, which is receiver-side after the polite yes;
+from row 7 (raising the subject of toys at all, where the subject is new to the relationship); and
+from the guides post `what-makes-a-good-couples-wellness-gift`, which is a selection guide for a
+giver. In none of those is the reader the one doing the asking for an object they have already
+chosen. It was chosen to serve the live gifting arc on the calendar (row 62, "The Cutoff, Stated
+Plainly", 2026-12-14 to 12-20, running into row 63's "The Week Between"), since weekly brief 24's
+three lost citation queries were already spent: materials safety is held by four published posts,
+air-pulse versus vibration by two, and discreet packaging and billing by row 39 on 2026-11-24.
+`check-slug-precheck.ts` returned slug-free, `check-topic-collision.ts` was clean against 20 prior
+posts on heading, title and shared-embed surfaces, and `check-self-consistency.ts` cross-post pass
+was clean against all 137 published posts.
+
+Two drafting lessons from row 41 worth inheriting:
+
+- **An `intimacy-advisor` brief is a brief, and ticket #14798 applies to it.** The Step 3.5 brief
+  attributed to its one cited source (a Gottman Institute piece on requests) a warning against the
+  open question "what would you prefer?". A direct fetch of that article shows the phrase is not in
+  it, and that what the article actually criticises is the leading either/or question, on a
+  different stated ground. The routine's "brief figures are not evidence" rule names
+  `trendTopicBrief` and `podcastReviewBrief`; the same re-trace is worth the thirty seconds on an
+  advisor brief, because the advisor's own confidence flags cannot catch an over-run it did not
+  notice making. Both gates then verified the repaired paragraph at source.
+- **A post that cites a source and then departs from its advice must say so in its own voice.** The
+  first draft reported the source's three-part model request, one element of which is "say why you
+  want it", and then argued across its heading, its resolution section and two FAQ answers that the
+  reader should leave the reason out. Both gates flagged it: the voice gate as a self-contradiction,
+  the accuracy gate as borrowing a source's authority for advice the source does not support. Neither
+  "narrow the citation to the parts the post relies on" nor "state the departure explicitly" is a
+  hedge, and stating the departure is the stronger fix, because it keeps the citation honest and
+  turns the disagreement into content.
