@@ -32,6 +32,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from './db.server'
 import { emailContacts, emailListMembers, emailMessages, emailSends, emailSuppressions } from '../../db/schema'
 import { getPipelineSetting } from './feed-processor.server'
+import { kvDel, kvSet, KV_KEYS } from './kv.server'
 import { assembleDailyEmail, type EmailSection } from './email-daily.server'
 import { addTracking, hasUnrenderedTags, injectPreheader, renderTemplate } from './email-template'
 import { clickToken, openToken, unsubscribeToken } from './email-tokens.server'
@@ -41,6 +42,13 @@ export const INHOUSE_SEND_VALVE = 'email_inhouse_send_enabled'
 const MAX_ATTEMPTS = 3
 /** A row claimed this long ago and still `sending` belonged to a run that died; requeue it. */
 const STALE_CLAIM_MINUTES = 15
+/**
+ * How long /cron/email-queue may skip Neon after a drain found the valve off
+ * or nothing to claim. enqueueCampaign clears the flag, so a real send starts
+ * on the next tick; the TTL only bounds a lost delete or a stale `sending` row
+ * left by a run that died (those are reclaimed after STALE_CLAIM_MINUTES).
+ */
+const QUEUE_IDLE_TTL_SECONDS = 60 * 60
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
@@ -235,6 +243,8 @@ export async function enqueueCampaign(sendId: number): Promise<EnqueueResult> {
       .returning({ id: emailMessages.id })
     queued += rows.length
   }
+  // Wake the drain: /cron/email-queue skips Neon while this flag is set.
+  if (queued > 0) await kvDel(KV_KEYS.emailQueueIdle)
   return { ok: true, queued, alreadyQueued: sendable.length - queued, suppressed: members.length - sendable.length, klaviyoSync }
 }
 
@@ -393,9 +403,17 @@ interface ClaimedRow {
   properties: Record<string, string | null> | null
 }
 
+/** Lets the 5-minute cron skip Neon until enqueueCampaign or the TTL clears it. */
+async function markQueueIdle(): Promise<void> {
+  await kvSet(KV_KEYS.emailQueueIdle, Date.now(), QUEUE_IDLE_TTL_SECONDS).catch(() => {})
+}
+
 export async function drainQueue(opts: { transport?: MailTransport; sleep?: (ms: number) => Promise<void>; deadlineMs?: number } = {}): Promise<DrainResult> {
   const result: DrainResult = { claimed: 0, sent: 0, failed: 0, retried: 0, suppressed: 0, completedCampaigns: [] }
-  if (!(await inhouseSendEnabled())) return { ...result, skipped: 'valve-off' }
+  if (!(await inhouseSendEnabled())) {
+    await markQueueIdle()
+    return { ...result, skipped: 'valve-off' }
+  }
   const cfgRes = senderConfig()
   if (!cfgRes.ok) return { ...result, skipped: `missing env: ${cfgRes.missing.join(', ')}` }
   const cfg = cfgRes.config
@@ -418,7 +436,10 @@ export async function drainQueue(opts: { transport?: MailTransport; sleep?: (ms:
       (select c.properties from email_contacts c where c.email = m.email) as properties`)
   const rows = ((claimed as unknown as { rows?: ClaimedRow[] }).rows ?? []) as ClaimedRow[]
   result.claimed = rows.length
-  if (!rows.length) return result
+  if (!rows.length) {
+    await markQueueIdle()
+    return result
+  }
 
   const keys = [...new Set(rows.map((r) => r.campaign_key))]
   const sends = await db.select().from(emailSends).where(inArray(emailSends.campaignKey, keys))

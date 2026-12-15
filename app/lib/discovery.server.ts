@@ -101,6 +101,14 @@ export const INDEX_TTL_SECONDS = 60 * 60 * 24 // 24h — matches vocab TTL; bust
  * rebuild.
  */
 export const INDEX_DIRTY_KEY = 'discovery:index-dirty'
+
+/**
+ * Mirror of the durable row's `built_at` in KV, so /cron/warm can read the
+ * index age every 15 minutes without waking Neon. Written after every durable
+ * upsert and re-seeded from Neon on a miss; Neon stays the source of truth.
+ */
+const INDEX_BUILT_AT_KEY = 'discovery:index-built-at'
+const INDEX_BUILT_AT_TTL_SECONDS = 24 * 60 * 60
 /** Long enough that the flag outlives any plausible gap between cron ticks. */
 const INDEX_DIRTY_TTL_SECONDS = 60 * 60 * 24
 
@@ -173,6 +181,10 @@ export function shouldRebuildDiscoveryIndex(
  * missing index is the one case that must always rebuild.
  */
 export async function getDiscoveryIndexAgeMs(): Promise<number | null> {
+  const mirrored = await kvGet<{ version: string; at: number }>(INDEX_BUILT_AT_KEY).catch(() => null)
+  if (mirrored && mirrored.version === INDEX_VERSION && typeof mirrored.at === 'number') {
+    return Date.now() - mirrored.at
+  }
   try {
     const [row] = await db
       .select({ builtAt: discoveryIndexPayload.builtAt })
@@ -180,13 +192,19 @@ export async function getDiscoveryIndexAgeMs(): Promise<number | null> {
       .where(eq(discoveryIndexPayload.version, INDEX_VERSION))
       .limit(1)
     if (!row?.builtAt) return null
-    return Date.now() - new Date(row.builtAt).getTime()
+    const at = new Date(row.builtAt).getTime()
+    await rememberIndexBuiltAt(at)
+    return Date.now() - at
   } catch (err) {
     // Unknown age reads as stale, same as a failed dirty read: the failure mode
     // we refuse is a frozen index, not an extra crawl.
     console.error('[discovery] index age read failed, treating as stale:', err)
     return null
   }
+}
+
+async function rememberIndexBuiltAt(at: number): Promise<void> {
+  await kvSet(INDEX_BUILT_AT_KEY, { version: INDEX_VERSION, at }, INDEX_BUILT_AT_TTL_SECONDS).catch(() => {})
 }
 
 /**
@@ -955,6 +973,7 @@ export async function writeDiscoveryIndexDurable(
           builtAt:   new Date(),
         },
       })
+    await rememberIndexBuiltAt(Date.now())
   } catch (err) {
     console.error('[discovery] Neon durable upsert failed (KV still written):', err)
   }

@@ -104,7 +104,6 @@ export interface CronExpectation {
 const EVERY_2_MIN = 2
 const EVERY_5_MIN = 5
 const EVERY_15_MIN = 15
-const EVERY_30_MIN = 30
 const HOURLY = 60
 const EVERY_3_HOURS = 180
 const EVERY_6_HOURS = 360
@@ -216,7 +215,9 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
     notes:
       'If this stops, every agent PR silently waits for the owner and nothing says so. It also '
       + 'carries the hourly out-of-band reconcile that unstrands hand-merged PRs, so its absence '
-      + 'strands tickets as well as merges.',
+      + 'strands tickets as well as merges. Since 2026-12-15 a scheduled tick runs the full cycle only at the '
+      + 'top of the hour or while a merge awaits smoke (neon-quiet.ts); other ticks answer off-tick with a '
+      + 'KV heartbeat and no cron_runs row.',
   },
   {
     route: '/cron/promo-execute',
@@ -342,9 +343,9 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/import-enrich',
     plane: 'vercel',
-    schedule: '*/30 * * * *',
-    periodMinutes: EVERY_30_MIN,
-    graceMinutes: 40,
+    schedule: '0 * * * *',
+    periodMinutes: HOURLY,
+    graceMinutes: 60,
     recorded: true,
     moneyRelevant: false,
     ownerTeam: 'product',
@@ -355,15 +356,16 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/homepage-healthcheck',
     plane: 'vercel',
-    schedule: '*/30 * * * *',
-    periodMinutes: EVERY_30_MIN,
+    schedule: '0 * * * *',
+    periodMinutes: HOURLY,
     graceMinutes: 30,
     recorded: true,
     moneyRelevant: false,
     ownerTeam: 'homepage',
     notes:
       'One of only two crons whose failure a visitor sees, and the rollback path for a bad '
-      + 'homepage publish. Escalation class storefront-down.',
+      + 'homepage publish. Escalation class storefront-down. Hourly since 2026-12-15 (owner-approved '
+      + 'Neon cut): every recurring Neon job now shares the :00 tick.',
   },
   {
     route: '/cron/profit-summary',
@@ -435,7 +437,8 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
     notes:
       'Catches a red default branch, which reds every open PR at once. Grace is deliberately wide: '
       + 'a 15-minute poll cannot beat a multi-minute Actions run whose remedy is itself a '
-      + 'multi-minute deploy, so detection latency already exceeds remedy latency here.',
+      + 'multi-minute deploy, so detection latency already exceeds remedy latency here. Same off-tick rule as '
+      + 'release-engine since 2026-12-15: hourly, or every tick while a merge is deploying.',
   },
 
   // -------------------------------------------------------------------------
@@ -517,12 +520,14 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
       + 'was protected, which it stopped being on 2026-08-19. Leaving them attached while '
       + 'log-monitor dropped to hourly would have taken the check that notices Purchase delivery '
       + 'is dead from 15 minutes to 60, on the path that once stayed broken for two months. '
-      + 'moneyRelevant, and the watcher owns one of the two paging classes.',
+      + 'moneyRelevant, and the watcher owns one of the two paging classes. Since 2026-12-15 the stale-outbox '
+      + 'reads run every tick only while Shopify shows orders in the last hour, otherwise hourly; the P0 '
+      + 'checks still run every tick.',
   },
   {
     route: '/cron/log-monitor',
     plane: 'vercel',
-    schedule: '15 * * * *',
+    schedule: '0 * * * *',
     periodMinutes: HOURLY,
     graceMinutes: 30,
     recorded: false,
@@ -551,7 +556,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/social-metrics-sweep',
     plane: 'vercel',
-    schedule: '15 */6 * * *',
+    schedule: '0 */6 * * *',
     periodMinutes: EVERY_6_HOURS,
     graceMinutes: 60,
     recorded: false,
@@ -573,19 +578,19 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/outreach-inbox',
     plane: 'vercel',
-    schedule: '*/30 * * * *',
-    periodMinutes: EVERY_30_MIN,
+    schedule: '0 * * * *',
+    periodMinutes: HOURLY,
     graceMinutes: 60,
     recorded: false,
     moneyRelevant: false,
     ownerTeam: 'strategy',
-    notes: 'Frequency-cut candidate: inbound replies do not arrive on a 30-minute cadence.',
+    notes: 'Hourly since the 2026-12-15 Neon cut: inbound replies do not arrive on a 30-minute cadence.',
   },
   {
     route: '/cron/support-inbox',
     plane: 'vercel',
-    schedule: '*/15 * * * *',
-    periodMinutes: EVERY_15_MIN,
+    schedule: '0 * * * *',
+    periodMinutes: HOURLY,
     graceMinutes: 60,
     recorded: false,
     moneyRelevant: false,
@@ -644,7 +649,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/gsc-index-sweep',
     plane: 'vercel',
-    schedule: '15 */3 * * *',
+    schedule: '0 */3 * * *',
     periodMinutes: EVERY_3_HOURS,
     graceMinutes: 90,
     recorded: false,
@@ -801,12 +806,13 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
     notes:
       'Drains the in-house email queue (email_messages) through SMTP. A no-op unless the '
       + 'email_inhouse_send_enabled valve is on and the owner queued a campaign from /admin/email, '
-      + 'so a KV heartbeat is enough; a missed tick only delays delivery by five minutes.',
+      + 'so a KV heartbeat is enough; a missed tick only delays delivery by five minutes. A KV negative cache (emailQueueIdle) keeps an '
+      + 'idle queue from touching Neon; enqueueCampaign clears it.',
   },
   {
     route: '/cron/ads-sync-entities',
     plane: 'vercel',
-    schedule: '45 */6 * * *',
+    schedule: '0 */6 * * *',
     periodMinutes: EVERY_6_HOURS,
     graceMinutes: 60,
     recorded: true,
@@ -836,7 +842,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/ads-insights',
     plane: 'vercel',
-    schedule: '45 * * * *',
+    schedule: '0 * * * *',
     periodMinutes: HOURLY,
     graceMinutes: 30,
     recorded: true,
@@ -866,7 +872,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/meta-crm-sync',
     plane: 'vercel',
-    schedule: '30 * * * *',
+    schedule: '0 * * * *',
     periodMinutes: HOURLY,
     graceMinutes: 120,
     recorded: false,

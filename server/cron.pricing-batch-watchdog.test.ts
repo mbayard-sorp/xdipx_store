@@ -22,7 +22,8 @@ vi.mock('../app/lib/pricing-apply-v2.server.js', () => ({
 }))
 
 const kvSetNX = vi.fn<(key: string, value: string, ttl: number) => Promise<boolean>>()
-vi.mock('../app/lib/kv.server.js', () => ({ kvSetNX }))
+const kvGet = vi.fn<(key: string) => Promise<unknown>>(async () => null)
+vi.mock('../app/lib/kv.server.js', () => ({ kvSetNX, kvGet }))
 
 const captureMessage = vi.fn()
 vi.mock('../app/lib/sentry.server.js', () => ({ Sentry: { captureMessage } }))
@@ -59,10 +60,34 @@ beforeEach(() => {
   process.env['APP_URL'] = 'xdipx.com'
   process.env['CRON_SECRET'] = 'secret'
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true })))
+  // Inside the batch window (the walk starts at 07:00 UTC).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-09-26T08:30:00Z'))
+  kvGet.mockResolvedValue(null)
 })
 
 afterEach(() => {
   process.env = { ...ORIGINAL_ENV }
+  vi.useRealTimers()
+})
+
+describe('handlePricingBatchWatchdog: Neon-free early exits', () => {
+  it('stands down before the 07:00 UTC walk without reading the cursor', async () => {
+    vi.setSystemTime(new Date('2026-09-26T03:00:00Z'))
+    const res = fakeRes()
+    await handlePricingBatchWatchdog({} as never, res as never)
+    expect(res.body).toMatchObject({ ok: true, skipped: 'before-batch' })
+    expect(getPricingBatchCursorAgeMs).not.toHaveBeenCalled()
+  })
+
+  it('stands down once today\'s walk reported done, without reading the cursor', async () => {
+    kvGet.mockResolvedValue('1')
+    const res = fakeRes()
+    await handlePricingBatchWatchdog({} as never, res as never)
+    expect(res.body).toMatchObject({ ok: true, skipped: 'done-today' })
+    expect(kvGet).toHaveBeenCalledWith('pricing-batch:done:2026-09-26')
+    expect(getPricingBatchCursorAgeMs).not.toHaveBeenCalled()
+  })
 })
 
 describe('handlePricingBatchWatchdog', () => {

@@ -48,7 +48,7 @@
     },
     {
       "path": "/cron/log-monitor",
-      "schedule": "15 * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/cron/conversion-watch",
@@ -76,7 +76,7 @@
     },
     {
       "path": "/cron/import-enrich",
-      "schedule": "*/30 * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/cron/checkout-probe",
@@ -96,7 +96,7 @@
     },
     {
       "path": "/cron/homepage-healthcheck",
-      "schedule": "*/30 * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/cron/notebook-healthcheck",
@@ -116,7 +116,7 @@
     },
     {
       "path": "/cron/gsc-index-sweep",
-      "schedule": "15 */3 * * *"
+      "schedule": "0 */3 * * *"
     },
     {
       "path": "/cron/keyword-research",
@@ -160,11 +160,11 @@
     },
     {
       "path": "/cron/outreach-inbox",
-      "schedule": "*/30 * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/cron/support-inbox",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/cron/social-publish",
@@ -172,7 +172,7 @@
     },
     {
       "path": "/cron/social-metrics-sweep",
-      "schedule": "15 */6 * * *"
+      "schedule": "0 */6 * * *"
     },
     {
       "path": "/cron/instagram-comments-ingest",
@@ -208,7 +208,7 @@
     },
     {
       "path": "/cron/ads-sync-entities",
-      "schedule": "45 */6 * * *"
+      "schedule": "0 */6 * * *"
     },
     {
       "path": "/cron/ads-token-health",
@@ -216,7 +216,7 @@
     },
     {
       "path": "/cron/ads-insights",
-      "schedule": "45 * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/cron/ads-audience-sync",
@@ -224,7 +224,7 @@
     },
     {
       "path": "/cron/meta-crm-sync",
-      "schedule": "30 * * * *"
+      "schedule": "0 * * * *"
     }
   ]
 }
