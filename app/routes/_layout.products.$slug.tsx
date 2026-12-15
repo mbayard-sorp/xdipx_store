@@ -51,6 +51,8 @@ import { shopifyImageUrl } from '~/lib/shopify-image'
 import { mapAllowsDiscountDisplay } from '~/lib/discount-badge'
 import BundleHero from '~/components/store/BundleHero'
 import BundleSaveCard from '~/components/store/BundleSaveCard'
+import { BoxBuilder } from '~/components/store/BoxBuilder'
+import { getBoxBuilderForHandle } from '~/lib/box-offers.server'
 import { ProductStructuredData }  from '~/components/seo/ProductStructuredData'
 import { BreadcrumbStructuredData } from '~/components/seo/BreadcrumbStructuredData'
 import { FAQStructuredData }      from '~/components/seo/FAQStructuredData'
@@ -105,7 +107,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   // round-trip. The customer token (cookie read) rides along too. The bundle
   // lookup rides along here as well (cached() so this stays a cheap KV hit) —
   // its result is branched on after the batch resolves, below.
-  const [deal, pdpBlocks, fbtHandles, companionBundle, faqs, mainMenu, pdpTrustBar, customerToken, bundle, embedNotebookPosts, inMetaLane] = await Promise.all([
+  const [deal, pdpBlocks, fbtHandles, companionBundle, faqs, mainMenu, pdpTrustBar, customerToken, bundle, embedNotebookPosts, inMetaLane, boxBuilder] = await Promise.all([
     // A Storefront outage must never reach the `!deal` 404 below. Google reads
     // a 404 as "drop this URL"; a 503 with Retry-After reads as "come back",
     // which is the truth when Shopify simply did not answer in time.
@@ -131,6 +133,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     // Meta-lane subset (ads-policy M1/M5): these PDPs carry the health block.
     // Sanity-backed and cached; any failure reads as "not in the lane".
     isInLane(slug, 'meta', isPreviewRequest(request)).catch(() => false),
+    // Mix-and-match box offer (Flintts flavors); null for every other product.
+    getBoxBuilderForHandle(slug).catch(() => null),
   ])
 
   // Bundle fast-path: if Sanity has a bundle doc for this handle, render the
@@ -150,6 +154,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       customerProductVote: null as (1 | -1 | null),
       isLoggedIn: false,
       companionBundle: null,
+      boxBuilder: null,
       faqs: [] as ProductFaq[],
       emmaAsideStatic: '',
       emmaAsidePromise: null as Promise<EmmaAsideResult> | null,
@@ -482,6 +487,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       customerProductVote,
       isLoggedIn,
       companionBundle,
+      boxBuilder,
       faqs,
       bundle: null,
       emmaAsideStatic,
@@ -1267,6 +1273,10 @@ function ProductPage() {
 
         </div>
       </div>
+
+      {loaderData.boxBuilder && (
+        <BoxBuilder box={loaderData.boxBuilder} currentHandle={deal.handle} />
+      )}
 
       {/* Keyword-rich summary grid — visible by default for SEO; cards anchor
           to the matching tab below for deeper detail. */}
