@@ -11,6 +11,7 @@ const sendCapiEvent = vi.fn()
 const adminGraphQL = vi.fn()
 const kvIncrBy = vi.fn()
 const kvGet = vi.fn()
+const kvSet = vi.fn()
 
 // Chainable drizzle stubs. Each terminal call resolves, and the whole query
 // builder is replaceable per test so we can make the ledger throw on demand.
@@ -33,6 +34,7 @@ vi.mock('./shopify.server', () => ({ adminGraphQL: (...a: unknown[]) => adminGra
 vi.mock('./kv.server', () => ({
   kvIncrBy: (...a: unknown[]) => kvIncrBy(...a),
   kvGet: (...a: unknown[]) => kvGet(...a),
+  kvSet: (...a: unknown[]) => kvSet(...a),
 }))
 
 import {
@@ -55,6 +57,7 @@ beforeEach(() => {
   sendCapiEvent.mockResolvedValue({ ok: true })
   kvIncrBy.mockResolvedValue(1)
   kvGet.mockResolvedValue(0)
+  kvSet.mockResolvedValue(undefined)
 })
 
 describe('sendPurchaseWithLedger', () => {
@@ -175,6 +178,29 @@ describe('reconcilePurchases', () => {
 
     expect(r.gaps).toEqual([])
     expect(sendCapiEvent).not.toHaveBeenCalled()
+  })
+
+  it('remembers resolved orders in KV and skips the ledger read when all are known', async () => {
+    adminGraphQL.mockResolvedValue({ orders: { nodes: [shopifyOrder('111', new Date().toISOString()), shopifyOrder('112', new Date().toISOString())] } })
+    selectWhere.mockResolvedValue([{ orderId: '111', resolvedAt: new Date() }, { orderId: '112', resolvedAt: null }])
+
+    await reconcilePurchases()
+    expect(kvSet).toHaveBeenCalledWith('purchase-capi:reconcile:resolved-ids', ['111'], 27 * 3600)
+
+    selectWhere.mockClear()
+    kvGet.mockResolvedValue(['111', '112'])
+    const r = await reconcilePurchases()
+    expect(selectWhere).not.toHaveBeenCalled()
+    expect(r.gaps).toEqual([])
+  })
+
+  it('still reads the ledger when any order is not known resolved', async () => {
+    adminGraphQL.mockResolvedValue({ orders: { nodes: [shopifyOrder('113', new Date().toISOString())] } })
+    kvGet.mockResolvedValue(['111'])
+
+    const r = await reconcilePurchases()
+    expect(selectWhere).toHaveBeenCalled()
+    expect(r.gaps).toEqual(['113'])
   })
 
   it('treats an unresolved row as a gap and retries it', async () => {

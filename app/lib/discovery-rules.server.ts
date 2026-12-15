@@ -31,13 +31,17 @@ import type { ScoredProduct, DiscoveryState } from '~/types/discovery'
 // ---------------------------------------------------------------------------
 
 const RULES_CACHE_KEY = 'discovery:rules:v1'
-const RULES_TTL_SECONDS = 5 * 60 // 5 minutes
+// Six hours, not five minutes. Every writer of an ACTIVE rule busts this key
+// (bustBothCaches below), so the TTL only bounds a lost delete. At five minutes
+// every 15-minute /cron/warm tick missed the cache and woke Neon for a list
+// that changes a few times a month.
+const RULES_TTL_SECONDS = 6 * 60 * 60
 
 // ---------------------------------------------------------------------------
 // Async: rule reads
 // ---------------------------------------------------------------------------
 
-/** Active rules only, KV-cached for 5 minutes. */
+/** Active rules only, KV-cached; writers invalidate. */
 export async function getActiveDiscoveryRules(): Promise<DiscoveryRule[]> {
   const cached = await kvGet<DiscoveryRule[]>(RULES_CACHE_KEY)
   if (cached && Array.isArray(cached)) return cached
@@ -71,7 +75,7 @@ export async function listAllDiscoveryRules(): Promise<DiscoveryRule[]> {
  * Returns 0 (disabled) if the key is missing or not a valid positive integer.
  */
 const INVENTORY_MIN_CACHE_KEY = 'discovery:inventory-min:v1'
-const INVENTORY_MIN_CACHE_TTL = 5 * 60 // 5 min — matches rules cache cadence
+const INVENTORY_MIN_CACHE_TTL = RULES_TTL_SECONDS // the admin save busts it, like the rules
 
 export async function getInventoryMin(): Promise<number> {
   const cached = await kvGet<number>(INVENTORY_MIN_CACHE_KEY)

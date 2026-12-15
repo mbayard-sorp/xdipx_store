@@ -416,6 +416,11 @@ export const KV_KEYS = {
   // (same semantics as enrichmentPollerIdle, owned by video-pipeline.server.ts).
   videoJob:                    (jobId: string) => `video-job:${jobId}`,
   videoPollerIdle:             'video:poller:idle',
+  // Negative cache for /cron/email-queue: present = the last drain found the
+  // valve off or nothing queued, so the cron skips Neon entirely. Set by
+  // drainQueue with a TTL, deleted by enqueueCampaign (the only path that
+  // fills the queue), so a lost delete delays a send by one TTL window.
+  emailQueueIdle:              'email:queue:idle',
   // Instagram follower-count history (ticket #4064). A capped, timestamped list
   // of account readings from the engagement sweep, so per-post reach has a
   // denominator and follower trend is derivable. No TTL: written with a plain

@@ -2719,6 +2719,20 @@ async function mergeOne(
  * pending row for the next cycle until the 15-minute deadline turns silence
  * into a failure.
  */
+/**
+ * Whether a merge is waiting on its deploy and smoke. KV only, no Neon: the
+ * cron route asks this on every 15-minute tick to decide whether the tick is
+ * worth a full cycle.
+ */
+export async function hasPendingReleaseMerge(): Promise<boolean> {
+  try {
+    return (await kvGet<PendingMerge>(KEYS.pending)) != null
+  } catch {
+    // Unknown means run: a missed smoke check is worse than one Neon wake.
+    return true
+  }
+}
+
 export async function resolvePending(pending: PendingMerge, dryRun: boolean): Promise<ReleaseCycleResult> {
   const result = baseResult(dryRun)
   const deadline = Date.now() + POLL_BUDGET_MS

@@ -10,6 +10,7 @@ import {
   deleteDiscoveryRule,
   moveFallbackPin,
   cleanCollectionHandle,
+  invalidateDiscoveryRulesCache,
 } from '~/lib/discovery-rules.server'
 import { invalidateDiscoveryIndex } from '~/lib/discovery.server'
 import { db } from '~/lib/db.server'
@@ -80,6 +81,7 @@ export async function action({ request }: ActionFunctionArgs) {
         target: pipelineSettings.key,
         set: { value: String(clamped), updatedAt: new Date() },
       })
+    await invalidateDiscoveryRulesCache()
     await invalidateDiscoveryIndex()
     return { ok: true, message: `Inventory floor saved: ${clamped}` }
   }

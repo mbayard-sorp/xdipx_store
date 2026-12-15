@@ -118,6 +118,9 @@ export async function handlePricingBatchRecompute(req: Request, res: Response): 
     }
 
     if (result.done) {
+      // Lets the 15-minute watchdog stand down for the rest of the day
+      // without reading the cursor from Neon.
+      await kvSet(batchDoneKey(utcDayNow()), '1', 36 * 60 * 60).catch(() => {})
       await sendAutopilotDigest().catch(err =>
         console.error('[cron:pricing-batch-recompute] digest failed (ignored):', err))
 
@@ -221,6 +224,10 @@ export async function kickContinuation(): Promise<boolean> {
  * it took a human to notice by hand.
  */
 const WATCHDOG_STALL_MS = 20 * 60 * 1000
+/** vercel.json schedules the recompute at 07:00 UTC. */
+const BATCH_START_HOUR_UTC = 7
+const batchDoneKey = (day: string) => `pricing-batch:done:${day}`
+const utcDayNow = () => new Date().toISOString().slice(0, 10)
 
 /**
  * Backstop for the self-continuation chain above. `kickContinuation` used to
@@ -246,6 +253,20 @@ const WATCHDOG_STALL_MS = 20 * 60 * 1000
  */
 export async function handlePricingBatchWatchdog(_req: Request, res: Response): Promise<void> {
   try {
+    // Neon-free early exits (docs/store-team/neon-burn-runbook.md). The walk
+    // starts at 07:00 UTC, so before then there is no today's cursor to stall;
+    // once it reports done there is nothing left to watch.
+    const now = new Date()
+    const { kvGet } = await import('../app/lib/kv.server.js')
+    if (now.getUTCHours() < BATCH_START_HOUR_UTC) {
+      res.json({ ok: true, skipped: 'before-batch' })
+      return
+    }
+    if ((await kvGet(batchDoneKey(utcDayNow()))) != null) {
+      res.json({ ok: true, skipped: 'done-today' })
+      return
+    }
+
     const { utcDay, getPricingBatchCursorAgeMs } = await import('../app/lib/pricing-apply-v2.server.js')
     const day = utcDay()
     const ageMs = await getPricingBatchCursorAgeMs(day)
