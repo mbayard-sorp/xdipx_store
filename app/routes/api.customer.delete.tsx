@@ -4,6 +4,7 @@ import { requireCustomer, logoutCustomerSession } from '~/lib/customer-session.s
 import { customerAPI } from '~/lib/customer-api.server'
 import { adminCustomerDelete } from '~/lib/shopify.server'
 import { unsubscribeAll } from '~/lib/klaviyo.server'
+import { forgetContact } from '~/lib/email-preferences.server'
 
 /**
  * Resource route: POST /api/customer/delete
@@ -73,8 +74,16 @@ export async function action({ request }: ActionFunctionArgs) {
     )
   }
 
-  // 2. Unsubscribe from every known Klaviyo list — non-blocking; Shopify
-  //    delete above is the source of truth for "account gone".
+  // 2. Forget them in our own email tables: the address stays suppressed so
+  //    nothing is ever sent to it again; name, properties and lists go.
+  //    Then the Klaviyo lists, which write nothing once Klaviyo is retired.
+  //    Both are non-blocking; the Shopify delete above is the source of truth
+  //    for "account gone".
+  try {
+    await forgetContact(profile.email)
+  } catch (err) {
+    console.error('[api.customer.delete] forgetContact failed:', err)
+  }
   try {
     await unsubscribeAll(profile.email)
   } catch (err) {

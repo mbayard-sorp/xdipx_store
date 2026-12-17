@@ -1,3 +1,4 @@
+import { klaviyoWritesRetired, skipKlaviyoWrite } from './klaviyo-retire.server'
 import { getPipelineSetting } from './feed-processor.server'
 import { sendOwnerEmail, escapeHtml } from './owner-alerts.server'
 import type { EscalationClassName } from './owner-escalation'
@@ -85,7 +86,7 @@ export interface CampaignPayloadInput {
 
 export interface CampaignPushResult {
   pushed: boolean
-  /** 'ok' | 'valve-off' | 'no-klaviyo-api-key' | 'no-audience-list-configured' | 'klaviyo-error: ...' */
+  /** 'ok' | 'valve-off' | 'no-klaviyo-api-key' | 'klaviyo-retired' | 'no-audience-list-configured' | 'klaviyo-error: ...' */
   reason: string
   campaignId?: string | undefined
   editUrl?: string | undefined
@@ -285,6 +286,7 @@ async function klaviyoCampaignsApi<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
+  if (await skipKlaviyoWrite(method, path, 'klaviyo-campaigns')) return {} as T
   const init: RequestInit = {
     method,
     headers: {
@@ -428,6 +430,9 @@ export async function pushApprovedCampaign(
   if (!deps.env.apiKey) {
     return { pushed: false, reason: 'no-klaviyo-api-key' }
   }
+  if (await klaviyoWritesRetired()) {
+    return { pushed: false, reason: 'klaviyo-retired' }
+  }
 
   const brief = parseCampaignBrief(row.suggestion)
   const audience = resolveAudience(brief.audienceHint, {
@@ -512,7 +517,7 @@ export interface DailyCampaignInput {
 
 export interface DailyCampaignPushResult {
   pushed: boolean
-  /** 'ok' | 'valve-off' | 'no-klaviyo-api-key' | 'no-campaign-message-id' | 'klaviyo-error: ...' */
+  /** 'ok' | 'valve-off' | 'no-klaviyo-api-key' | 'klaviyo-retired' | 'no-campaign-message-id' | 'klaviyo-error: ...' */
   reason: string
   campaignId?: string | undefined
   templateId?: string | undefined
@@ -561,6 +566,9 @@ export async function pushDailyEmailCampaign(
   }
   if (!deps.env.apiKey) {
     return { pushed: false, reason: 'no-klaviyo-api-key' }
+  }
+  if (await klaviyoWritesRetired()) {
+    return { pushed: false, reason: 'klaviyo-retired' }
   }
 
   const payload = buildCampaignPayload({

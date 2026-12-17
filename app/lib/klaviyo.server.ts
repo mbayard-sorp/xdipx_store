@@ -1,3 +1,5 @@
+import { skipKlaviyoWrite } from './klaviyo-retire.server'
+
 const BASE = 'https://a.klaviyo.com/api'
 
 /**
@@ -9,7 +11,8 @@ const BASE = 'https://a.klaviyo.com/api'
 async function mirrorInhouse(
   op: { kind: 'subscribe'; listId: string; email: string; firstName?: string | undefined }
     | { kind: 'leave-list'; listId: string; email: string }
-    | { kind: 'unsubscribe-all'; email: string },
+    | { kind: 'unsubscribe-all'; email: string }
+    | { kind: 'properties'; email: string; properties: Record<string, string | null> },
 ): Promise<void> {
   // Never from a test run: a local .env can point DATABASE_URL at production.
   if (!process.env['DATABASE_URL'] || process.env['NODE_ENV'] === 'test') return
@@ -19,6 +22,9 @@ async function mirrorInhouse(
       await sender.upsertContact({ email: op.email, firstName: op.firstName ?? null, source: 'signup', listIds: [op.listId], resubscribe: true })
     } else if (op.kind === 'leave-list') {
       await sender.removeFromList(op.listId, op.email)
+    } else if (op.kind === 'properties') {
+      const { mergeContactProperties } = await import('./email-preferences.server')
+      await mergeContactProperties(op.email, op.properties)
     } else {
       await sender.suppressEmail(op.email, 'unsubscribe', 'preferences')
     }
@@ -27,11 +33,58 @@ async function mirrorInhouse(
   }
 }
 
+/**
+ * Starts or ends an in-house flow run (app/lib/email-flows.server.ts) at the
+ * same moment the matching Klaviyo event or list signup fires. Each flow is
+ * off until its own switch and the master valve are on, so this is a no-op
+ * until cutover. Best effort and never throws, like mirrorInhouse.
+ */
+type FlowHookOp =
+  | { kind: 'list-signup'; listId: string; email: string; properties?: Record<string, unknown> | undefined }
+  | { kind: 'added-to-cart'; email: string; triggerKey: string; event: Record<string, unknown> }
+  | { kind: 'placed-order'; email: string; orderId: string; event: Record<string, unknown> }
+  | { kind: 'waitlist'; email: string; handle: string }
+  | { kind: 'back-in-stock'; product: { handle: string; title?: string | undefined } }
+
+async function inhouseFlowHook(op: FlowHookOp): Promise<void> {
+  if (!process.env['DATABASE_URL'] || process.env['NODE_ENV'] === 'test') return
+  try {
+    const flows = await import('./email-flows.server')
+    if (op.kind === 'list-signup') {
+      const { exitOfferListIds } = await import('./exit-offer.server')
+      const flow = flows.flowForList(op.listId, process.env, exitOfferListIds())
+      if (!flow) return
+      const properties: Record<string, string> = {}
+      for (const [k, v] of Object.entries(op.properties ?? {})) if (typeof v === 'string' && v) properties[k] = v
+      await flows.startFlow(flow, { email: op.email, triggerKey: `list:${op.listId}`, properties })
+    } else if (op.kind === 'added-to-cart') {
+      await flows.startFlow('cart-abandonment', { email: op.email, triggerKey: op.triggerKey, event: op.event })
+    } else if (op.kind === 'placed-order') {
+      await flows.exitOnOrder(op.email)
+      await flows.startFlow('post-purchase', { email: op.email, triggerKey: `order:${op.orderId}`, event: op.event })
+    } else if (op.kind === 'waitlist') {
+      const sender = await import('./email-sender.server')
+      await sender.upsertContact({ email: op.email, source: 'waitlist', listIds: [flows.waitlistListId(op.handle)], resubscribe: true })
+    } else {
+      if (!(await flows.flowEnabled('back-in-stock'))) return
+      const { flowEventProps } = await import('./klaviyo-flows.server')
+      const props = await flowEventProps(op.product.handle)
+      await flows.notifyBackInStock(
+        op.product.handle,
+        props ? { ...props } : { ProductName: op.product.title ?? '', ProductURL: `https://xdipx.com/products/${op.product.handle}`, ProductHandle: op.product.handle },
+      )
+    }
+  } catch (err) {
+    console.error('[klaviyo.inhouseFlowHook] in-house flow hook failed:', op.kind, err)
+  }
+}
+
 async function klaviyoFetch<T>(
   path: string,
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
+  if (await skipKlaviyoWrite(method, path, 'klaviyo')) return {} as T
   const init: RequestInit = {
     method,
     headers: {
@@ -108,6 +161,7 @@ export async function subscribeToList(
     },
   })
   await mirrorInhouse({ kind: 'subscribe', listId, email, firstName })
+  await inhouseFlowHook({ kind: 'list-signup', listId, email, properties })
 }
 
 /**
@@ -149,6 +203,7 @@ export async function subscribeLead(opts: {
     },
   })
   await mirrorInhouse({ kind: 'subscribe', listId, email: opts.email, firstName: opts.firstName })
+  await inhouseFlowHook({ kind: 'list-signup', listId, email: opts.email, properties: opts.properties })
   return profileId
 }
 
@@ -189,6 +244,7 @@ export async function subscribeToWaitlist(email: string, productHandle: string):
 
   // Track which product they want so we can notify them later
   await trackEvent(email, 'Waitlist Signup', { product_handle: productHandle })
+  await inhouseFlowHook({ kind: 'waitlist', email, handle: productHandle })
 }
 
 export async function trackEvent(
@@ -218,6 +274,8 @@ interface LineItemInfo { productHandle?: string; productTitle?: string; variantI
  * Events need a profile identifier, so anonymous carts produce no event.
  */
 export async function trackAddedToCart(email: string, item: LineItemInfo & { cartId?: string }, extra: Record<string, unknown> = {}): Promise<void> {
+  // One run per cart: a second add to the same cart does not restart the timer.
+  await inhouseFlowHook({ kind: 'added-to-cart', email, triggerKey: `cart:${item.cartId ?? item.variantId ?? 'unknown'}`, event: { ...item, ...extra } })
   try {
     // `extra` carries the flow-template properties (ProductName, HeaderImageURL, ...)
     // from klaviyo-flows.server.ts flowEventProps().
@@ -237,6 +295,7 @@ export async function trackStartedCheckout(email: string, params: { cartId: stri
 }
 
 export async function trackPlacedOrder(email: string, params: { orderId: string; orderNumber?: string | number; value: number; currency: string; items: LineItemInfo[]; attribution?: Record<string, string>; extra?: Record<string, unknown> }): Promise<void> {
+  await inhouseFlowHook({ kind: 'placed-order', email, orderId: params.orderId, event: { orderId: params.orderId, ...(params.extra ?? {}) } })
   try {
     await trackEvent(
       email,
@@ -385,6 +444,7 @@ export async function triggerBackInStock(product: {
   imageUrl?: string
   price?: number
 }): Promise<void> {
+  await inhouseFlowHook({ kind: 'back-in-stock', product: { handle: product.handle, title: product.title } })
   try {
     await trackEvent('broadcast@xdipx.com', 'Back in Stock', {
       product_handle:   product.handle,
@@ -557,6 +617,7 @@ export async function updateProfileProperties(
   email: string,
   properties: Record<string, string | null>,
 ): Promise<void> {
+  await mirrorInhouse({ kind: 'properties', email, properties })
   try {
     const profile = await getProfileByEmail(email)
     if (!profile) {
@@ -619,6 +680,11 @@ export async function syncWishlistProfileProperty(
   email: string,
   handles: string[],
 ): Promise<void> {
+  await mirrorInhouse({
+    kind: 'properties',
+    email,
+    properties: { wishlist_handles: JSON.stringify(handles), wishlist_count: String(handles.length) },
+  })
   try {
     const profile = await getProfileByEmail(email)
     if (!profile) {
