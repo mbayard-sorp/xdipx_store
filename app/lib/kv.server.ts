@@ -421,6 +421,8 @@ export const KV_KEYS = {
   // drainQueue with a TTL, deleted by enqueueCampaign (the only path that
   // fills the queue), so a lost delete delays a send by one TTL window.
   emailQueueIdle:              'email:queue:idle',
+  /** Whole color_swatch_cache table as { colorKey: hex|null }; see swatches.server.ts. */
+  swatchMap:                   'swatches:map:v1',
   // Instagram follower-count history (ticket #4064). A capped, timestamped list
   // of account readings from the engagement sweep, so per-post reach has a
   // denominator and follower trend is derivable. No TTL: written with a plain
