@@ -16,3 +16,17 @@ export const OFF_TICK_SKIP = 'off-tick'
 export function isTopOfHourTick(now: number = Date.now()): boolean {
   return new Date(now).getUTCMinutes() < 15
 }
+
+/**
+ * TTL for an "idle, skip Neon" flag so it lapses at the next top of the UTC
+ * hour instead of a fixed window after the last check. A fixed 30-minute TTL
+ * set at a random minute re-woke Neon at random minutes twice an hour per
+ * poller, each wake billing at least five minutes. Expiring on :00 folds the
+ * re-check into the wake the hourly cron batch already pays for. Enqueue paths
+ * delete the flag, so this only bounds a lost delete, to one hour at most.
+ */
+export function secondsUntilNextHour(now: number = Date.now()): number {
+  const d = new Date(now)
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours() + 1)
+  return Math.max(60, Math.ceil((next - now) / 1000))
+}

@@ -106,23 +106,27 @@ const PRODUCTS_PER_SEGMENT = 1000
  */
 export async function getUrlHealth(): Promise<UrlHealth> {
   try {
-    const rows = await sql`
-      SELECT url, coverage_state, last_crawl_time FROM gsc_url_inspections
-      WHERE coverage_state = ANY(${BAD_VERDICT_STATES}::text[])
-    ` as unknown as Array<{ url: string; coverage_state: string; last_crawl_time: Date | string | null }>
-    const dead  = new Set<string>()
-    const stale = new Map<string, string>()
-    for (const row of rows) {
-      if (isTrustworthyDeadVerdict(row.coverage_state, row.last_crawl_time)) dead.add(row.url)
-      // The floor is per-verdict: a canonical-loss URL earns the canonical fix
-      // date, not the May-outage fix date that predates its own defect.
-      else stale.set(row.url, epochForCoverageState(row.coverage_state))
-    }
-    return { dead, stale }
+    return await readUrlHealth()
   } catch (err) {
     console.error('[sitemap] getUrlHealth failed:', err)
     return { dead: new Set(), stale: new Map() }
   }
+}
+
+async function readUrlHealth(): Promise<UrlHealth> {
+  const rows = await sql`
+    SELECT url, coverage_state, last_crawl_time FROM gsc_url_inspections
+    WHERE coverage_state = ANY(${BAD_VERDICT_STATES}::text[])
+  ` as unknown as Array<{ url: string; coverage_state: string; last_crawl_time: Date | string | null }>
+  const dead  = new Set<string>()
+  const stale = new Map<string, string>()
+  for (const row of rows) {
+    if (isTrustworthyDeadVerdict(row.coverage_state, row.last_crawl_time)) dead.add(row.url)
+    // The floor is per-verdict: a canonical-loss URL earns the canonical fix
+    // date, not the May-outage fix date that predates its own defect.
+    else stale.set(row.url, epochForCoverageState(row.coverage_state))
+  }
+  return { dead, stale }
 }
 
 /**
@@ -140,24 +144,28 @@ export async function getUrlHealth(): Promise<UrlHealth> {
  */
 export async function getSitemapProductCandidates(): Promise<SitemapCandidate[]> {
   try {
-    const rows = await sql`
-      SELECT e->>'handle' AS handle,
-             e->>'productTypeDial' AS dial,
-             COALESCE((e->>'totalInventory')::int, 0) AS inventory
-      FROM discovery_index_payload p,
-           LATERAL jsonb_array_elements(p.index_json::jsonb) e
-      WHERE p.version = ${INDEX_VERSION}
-    ` as unknown as Array<{ handle: string | null; dial: string | null; inventory: number | null }>
-    const out: SitemapCandidate[] = []
-    for (const r of rows) {
-      if (!r.handle) continue
-      out.push({ handle: r.handle, dial: r.dial, inStock: (r.inventory ?? 0) > 0 })
-    }
-    return out
+    return await readSitemapProductCandidates()
   } catch (err) {
     console.error('[sitemap] getSitemapProductCandidates failed:', err)
     return []
   }
+}
+
+async function readSitemapProductCandidates(): Promise<SitemapCandidate[]> {
+  const rows = await sql`
+    SELECT e->>'handle' AS handle,
+           e->>'productTypeDial' AS dial,
+           COALESCE((e->>'totalInventory')::int, 0) AS inventory
+    FROM discovery_index_payload p,
+         LATERAL jsonb_array_elements(p.index_json::jsonb) e
+    WHERE p.version = ${INDEX_VERSION}
+  ` as unknown as Array<{ handle: string | null; dial: string | null; inventory: number | null }>
+  const out: SitemapCandidate[] = []
+  for (const r of rows) {
+    if (!r.handle) continue
+    out.push({ handle: r.handle, dial: r.dial, inStock: (r.inventory ?? 0) > 0 })
+  }
+  return out
 }
 
 /** `/products/<handle>` → `<handle>`; null for anything else. */
@@ -240,6 +248,69 @@ export async function getProtectedProductHandles(): Promise<Set<string>> {
   return out
 }
 
+/**
+ * Everything the sitemap reads from Neon, in a KV-safe shape.
+ *
+ * The finished sitemap (~1.5MB) stays out of KV, but its Neon inputs are a
+ * fraction of that and change slowly. Crawlers fetch the segment files from
+ * many edge regions, the CDN copy lasts an hour, and each cold instance that
+ * rebuilt the set ran about ten Neon queries: roughly two off-schedule Neon
+ * wakes an hour on an otherwise idle store (measured 2026-12-18). Caching the
+ * inputs lets a rebuild run from KV, Shopify and Sanity alone.
+ */
+type SitemapNeonInputs = {
+  liveDealDate: string | null
+  dead: string[]
+  stale: Array<[string, string]>
+  candidates: SitemapCandidate[]
+  protectedHandles: string[]
+}
+
+const NEON_INPUTS_KEY = 'sitemap:neon-inputs:v1'
+const NEON_INPUTS_TTL_SECONDS = 6 * 60 * 60
+
+async function readSitemapNeonInputs(): Promise<{ inputs: SitemapNeonInputs; complete: boolean }> {
+  let complete = true
+  const [liveDealRows, health, candidates, protectedHandles] = await Promise.all([
+    db.select().from(dealHistory).where(eq(dealHistory.status, 'live')).limit(1).catch(err => {
+      console.error('[sitemap] liveDeal query failed:', err); complete = false; return []
+    }),
+    readUrlHealth().catch(err => {
+      console.error('[sitemap] getUrlHealth failed:', err); complete = false
+      return { dead: new Set<string>(), stale: new Map<string, string>() } as UrlHealth
+    }),
+    readSitemapProductCandidates().catch(err => {
+      console.error('[sitemap] getSitemapProductCandidates failed:', err); complete = false
+      return [] as SitemapCandidate[]
+    }),
+    getProtectedProductHandles(),
+  ])
+  const dealDate = liveDealRows[0]?.dealDate
+  return {
+    complete: complete && candidates.length > 0,
+    inputs: {
+      liveDealDate: dealDate ? new Date(dealDate).toISOString() : null,
+      dead: [...health.dead],
+      stale: [...health.stale.entries()],
+      candidates,
+      protectedHandles: [...protectedHandles],
+    },
+  }
+}
+
+/** KV first; Neon only when KV is cold. A degraded read is used but never cached. */
+export async function getSitemapNeonInputs(): Promise<SitemapNeonInputs> {
+  const { kvGet, kvSet } = await import('~/lib/kv.server')
+  const hit = await kvGet<SitemapNeonInputs>(NEON_INPUTS_KEY).catch(() => null)
+  if (hit && Array.isArray(hit.candidates) && hit.candidates.length > 0
+      && Array.isArray(hit.dead) && Array.isArray(hit.stale) && Array.isArray(hit.protectedHandles)) {
+    return hit
+  }
+  const { inputs, complete } = await readSitemapNeonInputs()
+  if (complete) await kvSet(NEON_INPUTS_KEY, inputs, NEON_INPUTS_TTL_SECONDS).catch(() => {})
+  return inputs
+}
+
 /** Relativize Shopify admin URLs (https://xdipx.com/collections/x → /collections/x). */
 function relativize(rawUrl: string): string {
   try {
@@ -307,7 +378,7 @@ async function assembleSegments(): Promise<SitemapSegment[]> {
       return fallback
     })
 
-  const [blogPosts, categories, blogSeries, pages, products, productImages, collections, liveDealRows, mainMenu, health, indexableHandles, newDropLastmod, comparisons, candidates, protectedHandles, pseoCombos] = await Promise.all([
+  const [blogPosts, categories, blogSeries, pages, products, productImages, collections, neonInputs, mainMenu, indexableHandles, newDropLastmod, comparisons, pseoCombos] = await Promise.all([
     guard(getBlogPostsForSitemap(), [], 'getBlogPostsForSitemap'),
     guard(getBlogCategories(), [], 'getBlogCategories'),
     guard(getAllBlogSeries(), [], 'getAllBlogSeries'),
@@ -315,18 +386,18 @@ async function assembleSegments(): Promise<SitemapSegment[]> {
     guard(getProductHandlesForSitemap(), [], 'getProductHandlesForSitemap'),
     guard(getProductImagesForSitemap(), new Map<string, SitemapProductImages>(), 'getProductImagesForSitemap'),
     guard(getCollectionsForSitemap(), [] as SitemapCollection[], 'getCollectionsForSitemap'),
-    guard(db.select().from(dealHistory).where(eq(dealHistory.status, 'live')).limit(1), [], 'liveDeal query'),
+    getSitemapNeonInputs(),
     guard(getMainMenu(), [], 'getMainMenu'),
-    getUrlHealth(),
     guard(getIndexableProductHandles(), null, 'getIndexableProductHandles'),
     guard(getDropPageUpdatedAt('new'), undefined, 'getDropPageUpdatedAt(new)'),
     guard(getComparisonsForSitemap(), [], 'getComparisonsForSitemap'),
-    getSitemapProductCandidates(),
-    getProtectedProductHandles(),
     guard(getPseoCombosForSitemap(), [], 'getPseoCombosForSitemap'),
   ])
 
-  const liveDealDate = liveDealRows[0]?.dealDate ? new Date(liveDealRows[0]!.dealDate) : null
+  const health: UrlHealth = { dead: new Set(neonInputs.dead), stale: new Map(neonInputs.stale) }
+  const candidates = neonInputs.candidates
+  const protectedHandles = new Set(neonInputs.protectedHandles)
+  const liveDealDate = neonInputs.liveDealDate ? new Date(neonInputs.liveDealDate) : null
   const homepageLastmod = liveDealDate && !Number.isNaN(liveDealDate.getTime())
     ? liveDealDate.toISOString().split('T')[0]
     : undefined
