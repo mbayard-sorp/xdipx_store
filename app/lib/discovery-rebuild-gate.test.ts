@@ -69,4 +69,35 @@ describe('shouldRebuildDiscoveryIndex', () => {
     // 96 rebuilds a day becomes 4.
     expect(INDEX_STALE_FLOOR_MS).toBeGreaterThan(60 * MIN)
   })
+
+  describe('off the :00 tick (Neon stays asleep)', () => {
+    it('defers a dirty index to the next :00 tick', () => {
+      const d = shouldRebuildDiscoveryIndex({ dirty: true, ageMs: 1 * MIN, topOfHour: false })
+      expect(d.rebuild).toBe(false)
+      expect(d.reason).toMatch(/deferred/)
+    })
+
+    it('defers a stale index to the next :00 tick', () => {
+      const d = shouldRebuildDiscoveryIndex({ dirty: false, ageMs: INDEX_STALE_FLOOR_MS + MIN, topOfHour: false })
+      expect(d.rebuild).toBe(false)
+      expect(d.reason).toMatch(/deferred/)
+    })
+
+    it('still rebuilds a missing index immediately', () => {
+      const d = shouldRebuildDiscoveryIndex({ dirty: false, ageMs: null, topOfHour: false })
+      expect(d.rebuild).toBe(true)
+    })
+
+    it('rebuilds a dirty index on the :00 tick', () => {
+      const d = shouldRebuildDiscoveryIndex({ dirty: true, ageMs: 1 * MIN, topOfHour: true })
+      expect(d.rebuild).toBe(true)
+      expect(d.reason).toMatch(/changed/)
+    })
+
+    it('keeps the clean-skip reason off tick', () => {
+      const d = shouldRebuildDiscoveryIndex({ dirty: false, ageMs: 15 * MIN, topOfHour: false })
+      expect(d.rebuild).toBe(false)
+      expect(d.reason).toMatch(/clean/)
+    })
+  })
 })
