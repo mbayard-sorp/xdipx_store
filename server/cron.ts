@@ -1950,9 +1950,11 @@ export function createCronRoutes() {
       if (baseUrl && cronSecret) {
         const { isDiscoveryIndexDirty, getDiscoveryIndexAgeMs, shouldRebuildDiscoveryIndex } =
           await import('../app/lib/discovery.server.js')
+        const { isTopOfHourTick } = await import('../app/lib/neon-quiet.js')
         const decision = shouldRebuildDiscoveryIndex({
           dirty: await isDiscoveryIndexDirty(),
           ageMs: await getDiscoveryIndexAgeMs(),
+          topOfHour: isTopOfHourTick(),
         })
         if (!decision.rebuild) {
           discoverySkipped = decision.reason

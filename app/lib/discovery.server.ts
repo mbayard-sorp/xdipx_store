@@ -162,17 +162,28 @@ export const INDEX_STALE_FLOOR_MS = 6 * 60 * 60 * 1000
  * (rebuild too rarely), and neither is something to discover in production.
  *
  * `ageMs === null` means no durable index row at all — never built, or the
- * version was just bumped. That always rebuilds.
+ * version was just bumped. That always rebuilds, on any tick. A dirty or stale
+ * index rebuilds only when `topOfHour` is not false (see the Neon note below).
  */
 export function shouldRebuildDiscoveryIndex(
-  input: { dirty: boolean; ageMs: number | null },
+  input: { dirty: boolean; ageMs: number | null; topOfHour?: boolean },
 ): { rebuild: boolean; reason: string } {
   if (input.ageMs == null) return { rebuild: true, reason: 'no durable index row' }
-  if (input.dirty)        return { rebuild: true, reason: 'catalog changed since last crawl' }
-  if (input.ageMs >= INDEX_STALE_FLOOR_MS) {
-    return { rebuild: true, reason: `index ${Math.round(input.ageMs / 3600_000)}h old, past the staleness floor` }
+  const stale = input.ageMs >= INDEX_STALE_FLOOR_MS
+  if (!input.dirty && !stale) {
+    return { rebuild: false, reason: `index clean and ${Math.round(input.ageMs / 60_000)}min old` }
   }
-  return { rebuild: false, reason: `index clean and ${Math.round(input.ageMs / 60_000)}min old` }
+  // A rebuild writes the index to Neon, and any write between the :00 ticks
+  // wakes a compute that would otherwise be asleep, for at least five billed
+  // minutes. Product-update webhooks arrive all day, so rebuilding on the next
+  // 15-minute tick woke Neon about 14 times in 18 hours (measured 2026-12-22).
+  // Holding the rebuild for the :00 tick, when the hourly crons already have
+  // Neon awake, costs at most 45 minutes of discovery freshness.
+  if (input.topOfHour === false) {
+    return { rebuild: false, reason: `${input.dirty ? 'catalog changed' : 'index past the staleness floor'}, deferred to the :00 tick` }
+  }
+  if (input.dirty) return { rebuild: true, reason: 'catalog changed since last crawl' }
+  return { rebuild: true, reason: `index ${Math.round(input.ageMs / 3600_000)}h old, past the staleness floor` }
 }
 
 /**
