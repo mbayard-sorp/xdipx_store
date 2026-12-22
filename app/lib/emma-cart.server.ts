@@ -233,8 +233,5 @@ function pairingWhyCopy(product: Product, remaining: number): string {
   if (remaining > 0 && product.price >= remaining) {
     return `Adds $${product.price.toFixed(2)} — free ship unlocks.`
   }
-  if (product.tags.some(t => t.toLowerCase().includes('lube'))) {
-    return `Pairs great with what you picked — trust me.`
-  }
   return `Quiet pairing — goes with almost anything.`
 }

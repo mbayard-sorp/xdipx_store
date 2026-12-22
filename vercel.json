@@ -225,6 +225,10 @@
     {
       "path": "/cron/meta-crm-sync",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/cron/lube-index",
+      "schedule": "0 * * * *"
     }
   ]
 }

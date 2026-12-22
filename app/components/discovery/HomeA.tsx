@@ -24,6 +24,7 @@ import { Rail } from './Rail'
 import { EmmaHeroIntro } from './EmmaHeroIntro'
 import { WelcomeBackBanner } from './WelcomeBackBanner'
 import { FitCard } from './FitCard'
+import { LubeCompassLink } from '~/components/lube/LubeEntryLink'
 import { DEFAULT_BUDGET } from '~/types/discovery'
 
 interface HomeAProps {
@@ -254,6 +255,7 @@ function HomeAInner({ initialRails, initialAvailable, welcomeBackEnabled, moods,
                 the rails so it reads as the answer to the brief, not one more
                 row of it. */}
             {topFit && <FitCard product={topFit} state={state} />}
+            <LubeCompassLink className="mb-8" />
 
             {/* Rails section — Style Guide §09: "Shaped for you" header with
                 a mono "X of Y" count and "Reordered by relevance ↓" note. */}

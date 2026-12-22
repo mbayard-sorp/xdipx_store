@@ -1860,6 +1860,35 @@ export function createCronRoutes() {
     }
   })
 
+  /**
+   * GET|POST /cron/lube-index
+   * Schedule: hourly on the hour. Rebuilds the lube picker index into KV from
+   * Shopify Admin reads and one Sanity query (docs/store-team/lube-picker-design.md
+   * section 8). Touches no Neon: the route is `recorded: false` in
+   * cron-expectations.ts, so the wrapper leaves a KV heartbeat and no cron_runs
+   * row, and the build itself reads Shopify and Sanity and writes KV only. A
+   * build that finds no tagged products writes nothing and answers `skipped`.
+   */
+  cronRoute('/lube-index', async (_req, res) => {
+    try {
+      const { rebuildLubeIndex } = await import('../app/lib/lube-index.server.js')
+      const r = await rebuildLubeIndex()
+      res.json({
+        ok: true,
+        ...(r.skipped ? { skipped: r.skipped } : {}),
+        written: r.written,
+        products: r.products,
+        toys: r.toys,
+        live: r.gate.live,
+        branches: r.gate.branches,
+        lastGoodWritten: r.lastGoodWritten,
+      })
+    } catch (err) {
+      console.error('[cron:lube-index]', err)
+      res.status(500).json({ error: String(err) })
+    }
+  })
+
   cronRoute('/warm', async (_req, res) => {
     try {
       const baseUrl = process.env['BASE_URL'] ?? ''

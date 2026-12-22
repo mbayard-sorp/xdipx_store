@@ -235,6 +235,13 @@ const DEFS: MetafieldDef[] = [
       value: JSON.stringify(['Silicone', 'TPE', 'TPR', 'ABS Plastic', 'PVC', 'Vinyl', 'Stainless Steel', 'Aluminum', 'Glass', 'Faux Leather', 'Leather', 'Latex', 'Rubber', 'Neoprene', 'Nylon', 'Polyester', 'Spandex', 'Cotton', 'Satin', 'Silk', 'Velvet', 'Faux Fur', 'Feather', 'Wood', 'Crystal', 'Ceramic', 'Stone', 'Polyurethane', 'Acrylic', 'Polycarbonate', 'Steel', 'Metal', 'Plastic', 'Elastomer', 'Paper']),
     }],
   },
+  // Lube picker facts layer (docs/store-team/lube-picker-design.md section 7)
+  {
+    key:         'lube_facts',
+    name:        'Lube facts',
+    description: 'Versioned JSON facts for the lube picker: kind, base, oil, maker-labeled uses, latex condom status, toy compatibility, flavor, scent, sensations, claims, thickness, each with its source, verbatim quote and confidence, plus open review items and a hash. Shape: app/lib/lube-facts.ts. Written by scripts/lube-facts.ts; reviewed facts are never overwritten.',
+    type:        'json',
+  },
 ]
 
 const STORE = process.env['SHOPIFY_STORE_DOMAIN']

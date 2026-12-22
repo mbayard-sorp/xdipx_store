@@ -12,6 +12,8 @@ import { fireCapiEvent } from '~/lib/meta-capi.server'
 import { getMarketingConsent } from '~/lib/consent.server'
 import { trackAddedToCart } from '~/lib/klaviyo.server'
 import { flowEventProps, handleFromProductId } from '~/lib/klaviyo-flows.server'
+import { lubeCartSuggestion } from '~/lib/lube-cart.server'
+import { isDocumentRequest, safeRedirectPath } from '~/lib/cart-redirect.server'
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const cartId = getCartIdFromCookie(request)
@@ -28,10 +30,14 @@ export async function loader({ request }: LoaderFunctionArgs) {
     pinnedIds.length ? getAccessoryProducts(pinnedIds.slice(0, 6)) : Promise.resolve([]),
   ])
 
-  const emma = deriveEmmaCartContext({ cart, profile, upsells })
+  // Lube picker (design section 9, item 2). A no-op unless the picker is live;
+  // never throws, never touches Neon.
+  const lube = await lubeCartSuggestion(cart, upsells)
+  const emma = deriveEmmaCartContext({ cart, profile, upsells: lube.upsells })
+  const cartUpsells = lube.pick ? [lube.pick, ...lube.upsells.map(toCartUpsell)] : lube.upsells.map(toCartUpsell)
 
   return Response.json(
-    { cart, emma, upsells: upsells.map(toCartUpsell) },
+    { cart, emma, upsells: cartUpsells },
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
@@ -45,12 +51,24 @@ export async function action({ request }: ActionFunctionArgs) {
   let   cartId = getCartIdFromCookie(request)
 
   if (intent === 'add-item') {
+    // A plain HTML form post (no JavaScript) with a hidden redirectTo gets a
+    // 303 back to that page instead of JSON. Fetchers never take this branch.
+    const noJsRedirect = form.has('redirectTo') && isDocumentRequest(request)
+      ? safeRedirectPath(form.get('redirectTo'))
+      : null
+    const seeOther = (headers: Headers) => {
+      headers.set('Location', noJsRedirect ?? '/')
+      return new Response(null, { status: 303, headers })
+    }
     const variantId     = form.get('variantId') as string
     const quantity      = parseInt((form.get('quantity') as string) ?? '1', 10)
     const sellingPlanId = (form.get('sellingPlanId') as string) || undefined
     const productId     = (form.get('productId') as string) || variantId
     const price         = parseFloat((form.get('price') as string) ?? '0')
-    if (!variantId) return { ok: false, error: 'Missing variantId' }
+    if (!variantId) {
+      if (noJsRedirect) return seeOther(new Headers())
+      return { ok: false, error: 'Missing variantId' }
+    }
     const headers = new Headers()
     if (!cartId) {
       const cart = await createCart()
@@ -67,6 +85,7 @@ export async function action({ request }: ActionFunctionArgs) {
         headers.set('Set-Cookie', setCartCookie(cartId))
         await addToCart(cartId, variantId, quantity, sellingPlanId)
       } catch {
+        if (noJsRedirect) return seeOther(headers)
         return Response.json({ ok: false, error: 'Could not add item' }, { status: 400, headers })
       }
     }
@@ -97,6 +116,7 @@ export async function action({ request }: ActionFunctionArgs) {
         await trackAddedToCart(profile.email, { variantId, price, quantity, cartId: cartIdForEvent }, flowProps ? { ...flowProps } : {})
       } catch { /* analytics never breaks the cart */ }
     })()
+    if (noJsRedirect) return seeOther(headers)
     return Response.json({ ok: true, addToCartEventId }, { headers })
   }
 

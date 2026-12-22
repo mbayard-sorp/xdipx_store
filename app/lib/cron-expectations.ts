@@ -884,6 +884,21 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
       + 'stage events (app/lib/meta-crm.server.ts). Skips until META_LEADS_ACCESS_TOKEN is set. A missed '
       + 'hour delays a stage event; Meta accepts them up to 7 days late, so only a week-long outage loses data.',
   },
+  {
+    route: '/cron/lube-index',
+    plane: 'vercel',
+    schedule: '0 * * * *',
+    periodMinutes: HOURLY,
+    graceMinutes: 120,
+    recorded: false,
+    moneyRelevant: false,
+    ownerTeam: 'product',
+    notes:
+      'Rebuilds the lube picker index (app/lib/lube-index.server.ts) into KV from Shopify Admin reads '
+      + 'and one Sanity query. Heartbeat only, so the hourly run never wakes Neon. A missed hour leaves '
+      + 'stock and price one build older; the picker keeps serving the stored index and, if that is '
+      + 'gone, the last-good default picks. Answers skipped until lube facts are written to Shopify.',
+  },
 ]
 
 /** Indexed by route, for the wrapper's per-request lookup. */

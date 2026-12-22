@@ -277,6 +277,8 @@ export interface Deal {
   audienceTags?:           string[]
   mattersTags?:            string[]
   productTypeDial?:        ProductTypeDial
+  /** custom.product_subtype_dial, unvalidated. The lube picker reads "douche-enema". */
+  productSubtypeDial?:     string
   /** ADR-015, ticket #10730 — one of male | female | universal, either the
    *  explicit xdipx.cast_target override or the enrich-time derived default.
    *  Production/casting metadata only; never customer-facing. */

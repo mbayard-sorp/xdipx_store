@@ -22,6 +22,7 @@ import { getMainMenu } from '~/lib/shopify.server'
 import type { ShopifyMenuItem } from '~/lib/shopify.server'
 import { SessionProvider } from '~/lib/session-context'
 import { withTimeout } from '~/lib/with-timeout.server'
+import { isLubePickerLive } from '~/lib/lube-index.server'
 import type { AnnouncementBarBlock, MegaMenuBanner, SocialLink, FooterColumn, FooterQuickLink, SiteBanner as SiteBannerData } from '~/types/cms'
 
 // Every storefront page routes through this layout loader, so a hung upstream
@@ -31,11 +32,13 @@ const LAYOUT_TIMEOUT_MS = 8000
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const preview  = isPreviewRequest(request)
-  const [cms, settings, menuItems, emmaPersona] = await Promise.all([
+  const [cms, settings, menuItems, emmaPersona, lubePickerLive] = await Promise.all([
     withTimeout(getHomepageSections(preview), LAYOUT_TIMEOUT_MS, null, 'getHomepageSections(layout)'),
     withTimeout(getSiteSettings(), LAYOUT_TIMEOUT_MS, null, 'getSiteSettings'),
     withTimeout(getMainMenu(), LAYOUT_TIMEOUT_MS, [] as ShopifyMenuItem[], 'getMainMenu'),
     withTimeout(getEmmaPersona(), LAYOUT_TIMEOUT_MS, null, 'getEmmaPersona'),
+    // Lube picker launch gate. Every entry link renders only when true; a failure reads as false.
+    withTimeout(isLubePickerLive().catch(() => false), 1500, false, 'isLubePickerLive'),
   ])
 
   const announcementBar = cms?.sections.find(
@@ -55,11 +58,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const footerDisclaimer = settings?.footerDisclaimer ?? null
   const buyButtonText = settings?.buyButtonText || "I'll take it ♥"
   const siteBanner: SiteBannerData | null = settings?.siteBanner ?? null
-  return { announcementBar, socialLinks, megaMenuBanners, logoUrl, logoAlt, footerColumns, footerBrandLinks, footerCategoryLinks, footerTagline, footerDiscreetHeading, footerDiscreetBody, footerCopyright, footerDisclaimer, buyButtonText, siteBanner, preview, menuItems, emmaPersona }
+  return { announcementBar, socialLinks, megaMenuBanners, logoUrl, logoAlt, footerColumns, footerBrandLinks, footerCategoryLinks, footerTagline, footerDiscreetHeading, footerDiscreetBody, footerCopyright, footerDisclaimer, buyButtonText, siteBanner, preview, menuItems, emmaPersona, lubePickerLive }
 }
 
 export default function StoreLayout() {
-  const { announcementBar, socialLinks, megaMenuBanners, logoUrl, logoAlt, footerColumns, footerBrandLinks, footerCategoryLinks, footerTagline, footerDiscreetHeading, footerDiscreetBody, footerCopyright, footerDisclaimer, buyButtonText, siteBanner, preview, menuItems, emmaPersona } = useLoaderData<typeof loader>()
+  const { announcementBar, socialLinks, megaMenuBanners, logoUrl, logoAlt, footerColumns, footerBrandLinks, footerCategoryLinks, footerTagline, footerDiscreetHeading, footerDiscreetBody, footerCopyright, footerDisclaimer, buyButtonText, siteBanner, preview, menuItems, emmaPersona, lubePickerLive } = useLoaderData<typeof loader>()
   const { pathname } = useLocation()
   const rootData = useRouteLoaderData<{ ENV?: { GA4_ID?: string; AGE_GATE_LEVEL?: string } }>('root')
   const ga4Id = rootData?.ENV?.GA4_ID ?? ''
@@ -101,7 +104,7 @@ export default function StoreLayout() {
               instead of reserving space past the footer's own real last content
               (design-critic run 905, #9680). It now lives on the footer itself via
               reserveMobileTabBar, gated by the same showMobileShell condition. */}
-          <Footer socialLinks={socialLinks} footerColumns={footerColumns} brandLinks={footerBrandLinks} categoryLinks={footerCategoryLinks} logoUrl={logoUrl ?? undefined} logoAlt={logoAlt} tagline={footerTagline} discreetHeading={footerDiscreetHeading} discreetBody={footerDiscreetBody} copyright={footerCopyright} disclaimer={footerDisclaimer} reserveMobileTabBar={showMobileShell} />
+          <Footer socialLinks={socialLinks} footerColumns={footerColumns} brandLinks={footerBrandLinks} categoryLinks={footerCategoryLinks} logoUrl={logoUrl ?? undefined} logoAlt={logoAlt} tagline={footerTagline} discreetHeading={footerDiscreetHeading} discreetBody={footerDiscreetBody} copyright={footerCopyright} disclaimer={footerDisclaimer} reserveMobileTabBar={showMobileShell} lubePickerLive={lubePickerLive} />
           {showMobileShell && <MobileExploreMenu menuItems={menuItems} />}
           <AskEmmaWidget />
           <CookieConsent />
