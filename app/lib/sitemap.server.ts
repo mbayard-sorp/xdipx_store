@@ -59,6 +59,7 @@ import { INDEX_VERSION } from '~/lib/discovery.server'
 import { CANONICAL_ALIASED_HANDLES } from '~/lib/collection-canonical-aliases'
 import { CANONICAL_ALIASED_COMPARE_SLUGS } from '~/lib/compare-canonical-aliases'
 import { getDropPageUpdatedAt } from '~/lib/category-page.server'
+import { isLubePickerLive } from '~/lib/lube-index.server'
 import { dealHistory } from '../../db/schema'
 import { eq } from 'drizzle-orm'
 
@@ -378,7 +379,7 @@ async function assembleSegments(): Promise<SitemapSegment[]> {
       return fallback
     })
 
-  const [blogPosts, categories, blogSeries, pages, products, productImages, collections, neonInputs, mainMenu, indexableHandles, newDropLastmod, comparisons, pseoCombos] = await Promise.all([
+  const [blogPosts, categories, blogSeries, pages, products, productImages, collections, neonInputs, mainMenu, indexableHandles, newDropLastmod, comparisons, pseoCombos, lubePickerLive] = await Promise.all([
     guard(getBlogPostsForSitemap(), [], 'getBlogPostsForSitemap'),
     guard(getBlogCategories(), [], 'getBlogCategories'),
     guard(getAllBlogSeries(), [], 'getAllBlogSeries'),
@@ -392,6 +393,7 @@ async function assembleSegments(): Promise<SitemapSegment[]> {
     guard(getDropPageUpdatedAt('new'), undefined, 'getDropPageUpdatedAt(new)'),
     guard(getComparisonsForSitemap(), [], 'getComparisonsForSitemap'),
     guard(getPseoCombosForSitemap(), [], 'getPseoCombosForSitemap'),
+    guard(isLubePickerLive(), false, 'isLubePickerLive'),
   ])
 
   const health: UrlHealth = { dead: new Set(neonInputs.dead), stale: new Map(neonInputs.stale) }
@@ -455,6 +457,8 @@ async function assembleSegments(): Promise<SitemapSegment[]> {
     // the page changed every crawl; undefined when no live doc exists.
     { loc: `${BASE}/new`,         lastmod: newDropLastmod, changefreq: 'daily',  priority: NEW_ARRIVALS_PRIORITY },
     { loc: `${BASE}/discover`,    lastmod: today, changefreq: 'weekly', priority: '0.7' },
+    // The lube picker, listed only once its launch gate passes. Answered states are noindex.
+    ...(lubePickerLive ? [{ loc: `${BASE}/lube`, lastmod: today, changefreq: 'weekly', priority: '0.6' }] : []),
     { loc: `${BASE}/collections`, lastmod: collectionsHubLastmod ?? today, changefreq: 'weekly', priority: '0.7' },
     { loc: `${BASE}/notebook`,    lastmod: today, changefreq: 'weekly', priority: '0.5' },
     { loc: `${BASE}/notebook/glossary`, lastmod: today, changefreq: 'weekly', priority: '0.5' },

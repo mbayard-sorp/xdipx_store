@@ -65,6 +65,7 @@ import RecentlyBrowsed            from '~/components/store/RecentlyBrowsed'
 import CompleteTheSet             from '~/components/store/CompleteTheSet'
 import { SensationDial }          from '~/components/store/SensationDial'
 import { PairsWith, type PairsWithItem } from '~/components/store/PairsWith'
+import { LubePdpEntry } from '~/components/lube/LubeEntryLink'
 import { VariantSelector, resolveVariant } from '~/components/store/VariantSelector'
 import { CircleOptionSelector } from '~/components/store/CircleOptionSelector'
 import { ProductSummaryGrid } from '~/components/store/ProductSummaryGrid'
@@ -1348,6 +1349,7 @@ function ProductPage() {
         {/* Both rails render when both have data. Each component already
             returns null on an empty list. */}
         <PairsWith items={pairsWithItems} />
+        <LubePdpEntry handle={deal.handle} productTypeDial={deal.productTypeDial} productSubtypeDial={deal.productSubtypeDial} />
         <CompleteTheSet products={fbtCrossLinks} />
         <RecentlyBrowsed currentHandle={deal.handle} />
         {companionBundle && (

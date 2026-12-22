@@ -191,6 +191,7 @@ const NAV_ITEMS = [
   { to: '/admin/merge-variants',   label: 'Merge Variants',   Icon: VaultIcon      },
   { to: '/admin/collections-mgr', label: 'Collections Mgr.',  Icon: VaultIcon     },
   { to: '/admin/collections-review', label: 'Collection Heroes', Icon: VaultIcon  },
+  { to: '/admin/lube-facts',      label: 'Lube Facts',       Icon: ReviewsIcon   },
   { to: '/admin/reviews',        label: 'Reviews',      Icon: ReviewsIcon,  badgeKey: 'reviews' },
   { to: '/admin/voice-and-sms',  label: 'Voice & SMS',  Icon: IvrIcon       },
   { to: '/admin/voicemails',     label: 'Voicemails',   Icon: PhoneIcon,    badgeKey: 'voicemails' },

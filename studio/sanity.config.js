@@ -101,6 +101,11 @@ export default defineConfig({
               .id('socialLanding')
               .icon(() => '📱')
               .child(S.document().schemaType('socialLanding').documentId('singleton.socialLanding')),
+            S.listItem()
+              .title('Lube picker (/lube)')
+              .id('lubePickerConfig')
+              .icon(() => '💧')
+              .child(S.document().schemaType('lubePickerConfig').documentId('singleton.lubePickerConfig')),
             S.divider(),
             S.listItem()
               .title('SEO')

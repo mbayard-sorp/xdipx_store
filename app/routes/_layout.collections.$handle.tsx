@@ -24,6 +24,7 @@ import { readRecentHandles } from '~/lib/recent-views.server'
 import { NotebookRail } from '~/components/blog/NotebookRail'
 import { TrustStrip } from '~/components/store/TrustStrip'
 import { FREE_SHIPPING_THRESHOLD } from '~/lib/shipping'
+import { LubeCollectionStrip } from '~/components/lube/LubeEntryLink'
 
 const FACET_PARAMS = ['mood', 'audience', 'matters', 'budgetMax'] as const
 const PAGE_SIZE = 24
@@ -637,6 +638,7 @@ export default function CollectionPage() {
               </div>
             </div>
           )}
+          {handle === 'lubricants' && <LubeCollectionStrip />}
           {deals.length > 0 ? (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {deals.map((deal, i) => (

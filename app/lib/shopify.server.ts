@@ -254,6 +254,7 @@ const METAFIELDS_FRAGMENT = `
     { namespace: "xdipx", key: "cast_target" }
     { namespace: "xdipx", key: "bare_product_reference" }
     { namespace: "custom", key: "original_description" }
+    { namespace: "custom", key: "product_subtype_dial" }
   ]) {
     namespace key value
   }
@@ -1055,6 +1056,7 @@ function nodeToDeal(node: ShopifyProductNode): Deal {
   const mapRestrictedRaw = parseMetafield(mf, 'map_restricted')
   const heroVideo        = parseMetafieldJSON<{ src?: string; poster?: string; duration?: number }>(mf, 'hero_video', {})
   const productTypeDial  = parseMetafield(mf, 'product_type_dial') as ProductTypeDial | ''
+  const productSubtypeDial = parseMetafield(mf, 'product_subtype_dial')
   const castTarget       = parseMetafield(mf, 'cast_target')
   const sensationDial    = parseMetafieldJSON<Deal['sensationDial']>(mf, 'sensation_dial', {})
   const sensationDialV2  = normalizeSensationDialV2(parseMetafieldJSON<unknown>(mf, 'sensation_dial_v2', null))
@@ -1126,6 +1128,7 @@ function nodeToDeal(node: ShopifyProductNode): Deal {
     ...(audienceTags.length > 0 ? { audienceTags } : {}),
     ...(mattersTags.length  > 0 ? { mattersTags }  : {}),
     ...(productTypeDial ? { productTypeDial } : {}),
+    ...(productSubtypeDial ? { productSubtypeDial } : {}),
     ...(castTarget ? { castTarget } : {}),
     ...(sensationDial && Object.keys(sensationDial).length > 0 ? { sensationDial } : {}),
     ...(sensationDialV2 ? { sensationDialV2 } : {}),

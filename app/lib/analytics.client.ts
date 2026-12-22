@@ -318,3 +318,72 @@ export function trackNotebookReadDepth(params: { postPath: string; percent: 25 |
     read_percent: params.percent,
   })
 }
+
+// ─── Custom: Lube picker (docs/store-team/lube-picker-design.md section 13) ───
+// Every event carries the entry point. gtag only queues onto the dataLayer, so
+// none of these can block a navigation; each is also wrapped so a broken tag
+// never throws into a click handler.
+
+export type PickerEntry = 'direct' | 'pdp' | 'cart' | 'anal-pdp' | 'collection' | 'footer' | 'compass'
+
+function pickerEvent(name: string, params: Record<string, unknown>) {
+  try {
+    gtag('event', name, params)
+  } catch {
+    /* analytics never breaks the picker */
+  }
+}
+
+/** Once per picker state on mount. `screen` is what the first screen shows. */
+export function trackPickerView(params: { entry: PickerEntry; screen: 'question' | 'result' | 'fallback'; answersKey: string }) {
+  pickerEvent('picker_view', { entry: params.entry, picker_screen: params.screen, picker_answers: params.answersKey })
+}
+
+/** A question answered or a refinement chip toggled. */
+export function trackPickerAnswer(params: { entry: PickerEntry; question: string; answer: string }) {
+  pickerEvent('picker_answer', { entry: params.entry, picker_question: params.question, picker_answer: params.answer })
+}
+
+/** Once per result shown. `pickHandle` is empty when the answers left nothing. */
+export function trackPickerResult(params: {
+  entry: PickerEntry
+  answersKey: string
+  pickHandle: string
+  listCount: number
+  emptyCause?: string | undefined
+}) {
+  pickerEvent('picker_result', {
+    entry: params.entry,
+    picker_answers: params.answersKey,
+    pick_handle: params.pickHandle,
+    list_count: params.listCount,
+    empty_cause: params.emptyCause ?? '',
+  })
+}
+
+/** The pick (or the first alternate standing in for a sold-out pick) was added. */
+export function trackPickerPickAdd(params: { entry: PickerEntry; handle: string; variantId: string; price: number; answersKey: string }) {
+  pickerEvent('picker_pick_add', {
+    entry: params.entry,
+    pick_handle: params.handle,
+    variant_id: params.variantId,
+    value: params.price,
+    currency: 'USD',
+    picker_answers: params.answersKey,
+  })
+}
+
+/** A pairing was added. */
+export function trackPickerPairingAdd(params: { entry: PickerEntry; handle: string; slot: string; pickHandle: string }) {
+  pickerEvent('picker_pairing_add', {
+    entry: params.entry,
+    pairing_handle: params.handle,
+    pairing_slot: params.slot,
+    pick_handle: params.pickHandle,
+  })
+}
+
+/** "See all that fit" opened. */
+export function trackPickerSeeAll(params: { entry: PickerEntry; count: number; answersKey: string }) {
+  pickerEvent('picker_see_all', { entry: params.entry, list_count: params.count, picker_answers: params.answersKey })
+}

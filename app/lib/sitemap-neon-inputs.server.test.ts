@@ -36,6 +36,7 @@ vi.mock('~/lib/shopify.server', () => ({
 }))
 vi.mock('~/lib/pseo-combos.server', () => ({ getPseoCombosForSitemap: vi.fn() }))
 vi.mock('~/lib/category-page.server', () => ({ getDropPageUpdatedAt: vi.fn() }))
+vi.mock('~/lib/lube-index.server', () => ({ isLubePickerLive: vi.fn() }))
 
 import { getSitemapNeonInputs } from './sitemap.server'
 
