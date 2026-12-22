@@ -103,10 +103,10 @@ import { charAlignmentToWordTimings, type WordTiming } from '~/lib/caption-timin
 import { expandVariantSet, type VariantAxes } from '~/lib/video-variants'
 import { resolvePresenterVoiceId } from '~/lib/video-presenter-voice.server'
 import { INFLIGHT_VIDEO_STATUSES } from '~/lib/video-status'
+import { secondsUntilNextHour } from '~/lib/neon-quiet'
 export { INFLIGHT_VIDEO_STATUSES }
 
 const SCENE_FRAME_CANDIDATES = 3
-const POLLER_IDLE_TTL_SECONDS = 30 * 60
 
 /**
  * The 'none' | 'emma' | 'friend:{slug}' presenter grammar. Canonical here
@@ -853,7 +853,7 @@ export async function advanceInflightVideoJobs(opts: { maxJobs?: number } = {}):
   }
 
   if (rows.length === 0) {
-    await kvSet(KV_KEYS.videoPollerIdle, Date.now(), POLLER_IDLE_TTL_SECONDS)
+    await kvSet(KV_KEYS.videoPollerIdle, Date.now(), secondsUntilNextHour())
     return result
   }
 

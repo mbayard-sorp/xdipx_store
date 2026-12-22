@@ -9,10 +9,13 @@ import { AgeGatePanel, type VerificationLevel } from '~/components/store/AgeGate
 import { useAgeVerified } from '~/lib/use-age-verified'
 import { FREE_SHIPPING_THRESHOLD } from '~/lib/shipping'
 
+/** /api/cart may attach a reason and a picker link to the lube suggestion. */
+type DrawerUpsell = CartUpsell & { reason?: string; more?: { href: string; label: string } }
+
 interface CartDrawerProps {
   cart: Cart | null
   emma?: EmmaCartContext | null
-  upsells?: CartUpsell[]
+  upsells?: DrawerUpsell[]
   emmaPersona?: EmmaPersona | null
   ageGateLevel?: VerificationLevel
   panelRef?: RefObject<HTMLDivElement | null>
@@ -264,7 +267,7 @@ function upsellsIntroCopy(emma: EmmaCartContext): string {
   }
 }
 
-function EmmaRecommends({ products, emma }: { products: CartUpsell[]; emma: EmmaCartContext }) {
+function EmmaRecommends({ products, emma }: { products: DrawerUpsell[]; emma: EmmaCartContext }) {
   const available = products.filter(p => p.variantAvailableForSale).slice(0, 4)
   if (available.length === 0) return null
   const intro = upsellsIntroCopy(emma)
@@ -291,7 +294,7 @@ function EmmaRecommends({ products, emma }: { products: CartUpsell[]; emma: Emma
   )
 }
 
-function EmmaRecommendRow({ product }: { product: CartUpsell }) {
+function EmmaRecommendRow({ product }: { product: DrawerUpsell }) {
   const fetcher       = useFetcher()
   const wasSubmitting = useRef(false)
   const [added, setAdded] = useState(false)
@@ -322,6 +325,7 @@ function EmmaRecommendRow({ product }: { product: CartUpsell }) {
   const hasMultipleVariants = product.hasMultipleVariants
 
   return (
+    <div>
     <div className="flex items-center gap-3">
       <Link to={`/products/${product.handle}`} className="flex items-center gap-3 flex-1 min-w-0 group">
         <div className="w-14 h-14 rounded-lg overflow-hidden bg-cream-2 shrink-0 ring-1 ring-line">
@@ -375,6 +379,19 @@ function EmmaRecommendRow({ product }: { product: CartUpsell }) {
           </button>
         </fetcher.Form>
       )}
+    </div>
+    {product.reason && (
+      <p className="mt-2 text-[12px] leading-snug text-ink-3">{product.reason}</p>
+    )}
+    {product.more && (
+      <Link
+        to={product.more.href}
+        rel="nofollow"
+        className="mt-1 inline-block text-[12px] font-semibold text-ink underline underline-offset-2 hover:text-plum"
+      >
+        {product.more.label}
+      </Link>
+    )}
     </div>
   )
 }

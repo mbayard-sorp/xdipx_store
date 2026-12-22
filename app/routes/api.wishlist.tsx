@@ -60,7 +60,7 @@ export async function action({ request }: ActionFunctionArgs) {
           ...(productTitle !== undefined ? { productTitle } : {}),
           ...(price !== undefined ? { price } : {}),
         })
-        void syncAfterMutation(customerGid, email)
+        await syncAfterMutation(customerGid, email)
         return Response.json({ ok: true, hearted: true, listId: list.id, listName: list.name })
       }
 
@@ -76,7 +76,7 @@ export async function action({ request }: ActionFunctionArgs) {
         if (handle) {
           void trackWishlistRemoved(email, { productHandle: handle })
         }
-        void syncAfterMutation(customerGid, email)
+        await syncAfterMutation(customerGid, email)
         return Response.json({ ok: true, hearted: false })
       }
 
@@ -107,7 +107,7 @@ export async function action({ request }: ActionFunctionArgs) {
       case 'delete-list': {
         const listId = Number(form.get('listId'))
         await deleteList(customerGid, listId)
-        void syncAfterMutation(customerGid, email)
+        await syncAfterMutation(customerGid, email)
         return Response.json({ ok: true })
       }
 
@@ -150,7 +150,7 @@ export async function action({ request }: ActionFunctionArgs) {
           )
           .slice(0, 100)
         const { merged } = await mergeLocalHearts(customerGid, items)
-        if (merged > 0) void syncAfterMutation(customerGid, email)
+        if (merged > 0) await syncAfterMutation(customerGid, email)
         return Response.json({ ok: true, merged })
       }
 

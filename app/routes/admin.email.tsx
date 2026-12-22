@@ -13,13 +13,27 @@ import {
 } from '~/lib/email-admin.server'
 import { ResponsiveTable } from '~/components/admin/ResponsiveTable'
 import { pushApprovedCampaign, defaultCampaignPushDeps } from '~/lib/klaviyo-campaigns.server'
-import { enqueueCampaign, sendTestEmail } from '~/lib/email-sender.server'
+import { enqueueCampaign, sendFlowTestEmail, sendTestEmail } from '~/lib/email-sender.server'
+import { flowAdminData, type FlowAdminRow } from '~/lib/email-flows.server'
+import { flowValveKey, isFlowId } from '~/lib/email-flows'
+import { setPipelineSettingAudited } from '~/lib/settings.server'
+import { KLAVIYO_RETIRED_VALVE, setKlaviyoRetiredOverride } from '~/lib/klaviyo-retire.server'
+import { getPipelineSetting } from '~/lib/feed-processor.server'
 
 export const meta: MetaFunction = () => [{ title: 'Email - xdipx Admin' }]
 
 export async function loader({ request }: LoaderFunctionArgs) {
   await requireAdmin(request)
-  return getEmailAdminData()
+  const [data, flows, klaviyoRetired] = await Promise.all([
+    getEmailAdminData(),
+    // Before migration 140 is applied the flow tables do not exist; show the page without them.
+    flowAdminData().catch((err: unknown) => {
+      console.error('[admin.email] flow data unavailable', err)
+      return null
+    }),
+    getPipelineSetting(KLAVIYO_RETIRED_VALVE).then((v) => v === 'true'),
+  ])
+  return { ...data, flows, klaviyoRetired }
 }
 
 /**
@@ -100,7 +114,155 @@ export async function action({ request }: ActionFunctionArgs): Promise<AdminEmai
     return { ok: true, message: `Queued ${r.queued} (${r.alreadyQueued} already queued, ${r.suppressed} skipped as unsubscribed or suppressed).${k} Sending starts within 5 minutes.` }
   }
 
+  // In-house flows (migration 140). Each flow's switch is an owner valve,
+  // written with an audit row like every other valve flip.
+  if (intent === 'flow-toggle') {
+    const flow = String(form.get('flow') ?? '')
+    const on = form.get('on') === 'true'
+    if (!isFlowId(flow)) return { ok: false, error: 'bad request' }
+    await setPipelineSettingAudited(flowValveKey(flow), on ? 'true' : 'false', 'owner', 'admin.email:flow-toggle')
+    return { ok: true, message: `${flow} turned ${on ? 'on' : 'off'}.` }
+  }
+
+  if (intent === 'klaviyo-retire') {
+    const on = form.get('on') === 'true'
+    await setPipelineSettingAudited(KLAVIYO_RETIRED_VALVE, on ? 'true' : 'false', 'owner', 'admin.email:klaviyo-retire')
+    // Drop this instance's cached read so the flip applies here at once;
+    // other instances pick it up within a minute.
+    setKlaviyoRetiredOverride(null)
+    return { ok: true, message: on ? 'Klaviyo writes stopped.' : 'Klaviyo writes resumed.' }
+  }
+
+  if (intent === 'flow-test') {
+    const flow = String(form.get('flow') ?? '')
+    const adminUser = await getAdminUser(request)
+    const to = String(form.get('to') ?? '').trim() || adminUser?.email || ''
+    if (!isFlowId(flow) || !to.includes('@')) return { ok: false, error: 'bad request' }
+    const r = await sendFlowTestEmail(flow, to)
+    return r.ok ? { ok: true, message: `${r.sent} test email${r.sent === 1 ? '' : 's'} sent to ${to}.` } : { ok: false, error: r.error }
+  }
+
   return { ok: false, error: 'unknown intent' }
+}
+
+function FlowRow({ flow, ready }: { flow: FlowAdminRow; ready: boolean }) {
+  const toggle = useFetcher<typeof action>()
+  const test = useFetcher<typeof action>()
+  const sent = flow.steps.reduce((n, s) => n + s.sent, 0)
+  return (
+    <li className="space-y-2 rounded-2xl border border-line bg-paper p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium text-ink">{flow.name}</p>
+          <p className="text-xs text-ink-3">
+            {flow.trigger}. {flow.kind === 'transactional' ? 'Transactional.' : 'Marketing, subscribers only.'}
+            {flow.klaviyoFlowId ? ` Replaces Klaviyo flow ${flow.klaviyoFlowId}: set that to manual before turning this on.` : ' Klaviyo never sent this one.'}
+          </p>
+        </div>
+        <toggle.Form
+          method="post"
+          onSubmit={(e) => {
+            if (!flow.enabled && flow.klaviyoFlowId && !window.confirm(`Is Klaviyo flow ${flow.klaviyoFlowId} set to manual? If it is still live, people get both emails.`)) e.preventDefault()
+          }}
+        >
+          <input type="hidden" name="intent" value="flow-toggle" />
+          <input type="hidden" name="flow" value={flow.id} />
+          <input type="hidden" name="on" value={flow.enabled ? 'false' : 'true'} />
+          <button type="submit" disabled={toggle.state !== 'idle'} className={`rounded-full px-4 py-2 text-sm disabled:opacity-50 ${flow.enabled ? 'bg-ink text-paper' : 'border border-line text-ink'}`}>
+            {flow.enabled ? 'On: turn off' : 'Off: turn on'}
+          </button>
+        </toggle.Form>
+      </div>
+      <p className="text-xs text-ink-2">
+        {flow.active} in progress · {sent} sent in the last 30 days
+      </p>
+      <ResponsiveTable>
+        <table className="w-full min-w-[560px] text-left text-xs">
+          <thead className="text-ink-3">
+            <tr>
+              <th className="py-1 pr-3 font-normal">Step</th>
+              <th className="py-1 pr-3 font-normal">Sent</th>
+              <th className="py-1 pr-3 font-normal">Waiting</th>
+              <th className="py-1 pr-3 font-normal">Opened</th>
+              <th className="py-1 pr-3 font-normal">Clicked</th>
+              <th className="py-1 pr-3 font-normal">Failed / skipped</th>
+              <th className="py-1 pr-3 font-normal">Bounces / complaints</th>
+            </tr>
+          </thead>
+          <tbody className="text-ink-2">
+            {flow.steps.map((s) => (
+              <tr key={s.flowKey} className="border-t border-line">
+                <td className="py-1 pr-3">{s.flowKey.split('/')[1]}</td>
+                <td className="py-1 pr-3">{s.sent}</td>
+                <td className="py-1 pr-3">{s.queued}</td>
+                <td className="py-1 pr-3">{s.opensUnique}</td>
+                <td className="py-1 pr-3">{s.clicksUnique}</td>
+                <td className="py-1 pr-3">{s.failed} / {s.skipped}</td>
+                <td className="py-1 pr-3">{s.bounced} / {s.complaints}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ResponsiveTable>
+      <test.Form method="post" className="flex flex-col gap-2 md:flex-row md:items-center">
+        <input type="hidden" name="intent" value="flow-test" />
+        <input type="hidden" name="flow" value={flow.id} />
+        <input name="to" type="email" placeholder="Test address (defaults to you)" className="rounded-full border border-line bg-paper px-3 py-2 text-sm" />
+        <button type="submit" disabled={!ready || test.state !== 'idle'} className="rounded-full border border-line px-4 py-2 text-sm text-ink disabled:opacity-50">
+          {test.state !== 'idle' ? 'Sending…' : `Send test (${flow.steps.length} email${flow.steps.length === 1 ? '' : 's'})`}
+        </button>
+      </test.Form>
+      {[toggle.data, test.data].map((r, i) =>
+        r ? <p key={i} className={`text-xs ${r.ok ? 'text-ink-3' : 'text-coral'}`}>{r.ok ? r.message : r.error}</p> : null,
+      )}
+    </li>
+  )
+}
+
+function KlaviyoRetireSection({ retired }: { retired: boolean }) {
+  const f = useFetcher<typeof action>()
+  const confirmText = retired
+    ? 'Resume writing signups, events and properties to Klaviyo?'
+    : 'Stop every write to Klaviyo? Signups, unsubscribes, events and profile properties then live only in our own tables. Set every Klaviyo flow to manual first.'
+  return (
+    <div className="space-y-2 rounded-xl bg-paper-2 p-3">
+      <p className="text-sm text-ink-2">
+        {retired
+          ? 'Klaviyo is retired: nothing is written to it. Reads (history, metrics, the review email fallback) still work until the API key is revoked.'
+          : 'Klaviyo still receives signups, unsubscribes, events and profile properties. Our own tables get all of them too.'}
+      </p>
+      {f.data && 'error' in f.data && <p className="text-xs text-coral">{String(f.data.error)}</p>}
+      <f.Form
+        method="post"
+        onSubmit={(e) => {
+          if (!window.confirm(confirmText)) e.preventDefault()
+        }}
+      >
+        <input type="hidden" name="intent" value="klaviyo-retire" />
+        <input type="hidden" name="on" value={retired ? 'false' : 'true'} />
+        <button type="submit" disabled={f.state !== 'idle'} className="rounded-full border border-line px-4 py-2 text-sm text-ink disabled:opacity-50">
+          {retired ? 'Resume Klaviyo writes' : 'Stop writing to Klaviyo'}
+        </button>
+      </f.Form>
+    </div>
+  )
+}
+
+function FlowsSection({ flows, inhouse }: { flows: FlowAdminRow[] | null; inhouse: { valveOn: boolean; missingEnv: string[] } }) {
+  if (!flows) return <p className="text-sm text-ink-3">Flow tables are not there yet. Apply migration 140 to turn this on.</p>
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-ink-3">
+        Each flow runs only while its switch and the email_inhouse_send_enabled valve are both on
+        {inhouse.valveOn ? ' (the valve is on).' : ' (the valve is off, so nothing starts or sends yet).'} Test sends use a sample product.
+      </p>
+      <ul className="space-y-3">
+        {flows.map((f) => (
+          <FlowRow key={f.id} flow={f} ready={inhouse.missingEnv.length === 0} />
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 function InhouseSendControls({ row, inhouse }: { row: EmailSendRow; inhouse: { valveOn: boolean; missingEnv: string[] } }) {
@@ -459,7 +621,7 @@ function PendingCampaignCard({ row }: { row: PendingCampaignRow }) {
 }
 
 export default function AdminEmail() {
-  const { upcoming, sent, ledger, pendingCampaigns, campaignPushValveOn, inhouse } = useLoaderData<typeof loader>()
+  const { upcoming, sent, ledger, pendingCampaigns, campaignPushValveOn, inhouse, flows, klaviyoRetired } = useLoaderData<typeof loader>()
 
   const totalRecipients = sent.reduce((n, r) => n + (r.metrics?.recipients ?? 0), 0)
   const totalOrders = sent.reduce((n, r) => n + (r.metrics?.attributedOrders ?? 0), 0)
@@ -490,6 +652,16 @@ export default function AdminEmail() {
       <section className="space-y-3">
         <h2 className="font-display text-lg text-ink">Needs your review</h2>
         <ReviewSection rows={upcoming} inhouse={inhouse} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-lg text-ink">Automated flows</h2>
+        <FlowsSection flows={flows} inhouse={inhouse} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-lg text-ink">Klaviyo</h2>
+        <KlaviyoRetireSection retired={klaviyoRetired} />
       </section>
 
       <section className="space-y-3">

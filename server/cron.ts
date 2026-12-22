@@ -15,6 +15,26 @@ function safeEqual(a: string, b: string): boolean {
  * records the error. Runs piggybacked on the nightly profit-summary cron.
  * Returns the number of rows that resolved this pass.
  */
+/**
+ * Review invites and reminders go out through the in-house review flows when
+ * those are on (app/lib/email-flows.ts). Klaviyo never had a flow for these
+ * events, so until cutover the invites were marked sent and nobody got them.
+ * Best effort: a failure here never blocks the cron's bookkeeping.
+ */
+async function startReviewFlow(
+  flow: 'review-invite' | 'review-reminder',
+  invite: { id: string; reviewerEmail: string; shopifyProductId: string; inviteToken: string; reviewerName: string },
+): Promise<void> {
+  try {
+    const flows = await import('../app/lib/email-flows.server.js')
+    if (!(await flows.flowEnabled(flow))) return
+    const event = await flows.reviewEvent(invite)
+    await flows.startFlow(flow, { email: invite.reviewerEmail, triggerKey: `invite:${invite.id}`, event })
+  } catch (err) {
+    console.error('[cron:review-reminders] in-house review flow failed', flow, invite.id, err)
+  }
+}
+
 async function drainMetaCapiFailures(): Promise<number> {
   const MAX_ATTEMPTS = 5
   try {
@@ -461,6 +481,7 @@ export function createCronRoutes() {
       let invitesSent = 0
       for (const invite of due) {
         try {
+          await startReviewFlow('review-invite', invite)
           const { trackReviewInviteSent } = await import('../app/lib/klaviyo.server.js')
           await trackReviewInviteSent({
             email:            invite.reviewerEmail,
@@ -486,6 +507,7 @@ export function createCronRoutes() {
 
       for (const invite of invites) {
         try {
+          await startReviewFlow('review-reminder', invite)
           const { trackEvent } = await import('../app/lib/klaviyo.server.js')
 
           await trackEvent(invite.reviewerEmail, 'Review Reminder Sent', {
@@ -1036,14 +1058,25 @@ export function createCronRoutes() {
    */
   cronRoute('/email-queue', async (_req, res) => {
     try {
-      const { kvGet, KV_KEYS } = await import('../app/lib/kv.server.js')
+      const { kvGet, kvSet, kvDel, KV_KEYS } = await import('../app/lib/kv.server.js')
       if ((await kvGet(KV_KEYS.emailQueueIdle)) != null) {
         res.json({ ok: true, skipped: 'idle' })
         return
       }
+      // Flows first, so a step that came due is queued and goes out in this same run.
+      const { advanceFlows, flowIdleTtlSeconds } = await import('../app/lib/email-flows.server.js')
+      const flows = await advanceFlows()
       const { drainQueue } = await import('../app/lib/email-sender.server.js')
       const result = await drainQueue()
-      res.json({ ok: true, result })
+      // drainQueue marks the queue idle for an hour when it finds nothing to
+      // send. A flow step due sooner shortens that, or cancels it when due
+      // within one tick, so the negative cache never delays a flow email.
+      if (!flows.skipped && (await kvGet(KV_KEYS.emailQueueIdle)) != null) {
+        const ttl = flowIdleTtlSeconds(flows.nextDueAt, new Date(), 60 * 60)
+        if (ttl === null) await kvDel(KV_KEYS.emailQueueIdle)
+        else await kvSet(KV_KEYS.emailQueueIdle, Date.now(), ttl)
+      }
+      res.json({ ok: true, flows, result })
     } catch (err) {
       console.error('[cron/email-queue] failed:', err)
       res.status(500).json({ ok: false, error: (err as Error).message })
@@ -1856,6 +1889,35 @@ export function createCronRoutes() {
       })
     } catch (err) {
       console.error('[cron:warm-homepage-b]', err)
+      res.status(500).json({ error: String(err) })
+    }
+  })
+
+  /**
+   * GET|POST /cron/lube-index
+   * Schedule: hourly on the hour. Rebuilds the lube picker index into KV from
+   * Shopify Admin reads and one Sanity query (docs/store-team/lube-picker-design.md
+   * section 8). Touches no Neon: the route is `recorded: false` in
+   * cron-expectations.ts, so the wrapper leaves a KV heartbeat and no cron_runs
+   * row, and the build itself reads Shopify and Sanity and writes KV only. A
+   * build that finds no tagged products writes nothing and answers `skipped`.
+   */
+  cronRoute('/lube-index', async (_req, res) => {
+    try {
+      const { rebuildLubeIndex } = await import('../app/lib/lube-index.server.js')
+      const r = await rebuildLubeIndex()
+      res.json({
+        ok: true,
+        ...(r.skipped ? { skipped: r.skipped } : {}),
+        written: r.written,
+        products: r.products,
+        toys: r.toys,
+        live: r.gate.live,
+        branches: r.gate.branches,
+        lastGoodWritten: r.lastGoodWritten,
+      })
+    } catch (err) {
+      console.error('[cron:lube-index]', err)
       res.status(500).json({ error: String(err) })
     }
   })

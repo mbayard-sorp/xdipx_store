@@ -33,6 +33,8 @@ export const FLOW_EVENT_PROPERTY_KEYS = {
 } as const
 
 export type FlowSlug = 'browse-abandonment' | 'cart-abandonment' | 'post-purchase'
+/** Flows that only the in-house sender runs (app/lib/email-flows.ts); Klaviyo never had them. */
+export type InhouseFlowSlug = 'back-in-stock' | 'review-invite' | 'review-reminder'
 
 export const CTA_WHITELIST = ['Take a peek →', 'Show me', 'Find your fit →', "I'll take it ♥"] as const
 export type CtaLabel = (typeof CTA_WHITELIST)[number]
@@ -40,7 +42,7 @@ export type CtaLabel = (typeof CTA_WHITELIST)[number]
 export interface FlowEmailSpec {
   /** Stable key, also the template name suffix. */
   key: string
-  flow: FlowSlug
+  flow: FlowSlug | InhouseFlowSlug
   /** utm_content value. */
   step: string
   /** Cumulative hours from the trigger event to this email. */
@@ -63,6 +65,10 @@ export interface FlowEmailSpec {
   discreetLine: string
   /** Whitelisted CTA label. */
   cta: CtaLabel
+  /** Button target as a template expression. Default: the event's product page. */
+  ctaHref?: string
+  /** False drops the act paragraph (review requests are not a sales email). */
+  actBlock?: boolean
 }
 
 const N = '{{ event.ProductName|default:"your pick" }}'
@@ -237,7 +243,9 @@ export function flowTemplateName(spec: FlowEmailSpec): string {
 }
 
 export function renderFlowEmail(spec: FlowEmailSpec): RenderedFlowEmail {
-  const href = `${UTM_BASE}?${utmQuery(spec, '&amp;')}`
+  const href = spec.ctaHref ?? `${UTM_BASE}?${utmQuery(spec, '&amp;')}`
+  const textHref = spec.ctaHref ?? `${UTM_BASE}?${utmQuery(spec, '&')}`
+  const withAct = spec.actBlock !== false
   const homeHref = `https://xdipx.com/?${utmQuery(spec, '&amp;')}`
   const px = EMAIL_HEADER_PX
   const cell = (bg: string, cls: string) => `bgcolor="${bg}" class="${cls}" style="background-color:${bg};`
@@ -324,13 +332,13 @@ a[x-apple-data-detectors] { color:inherit !important; text-decoration:none !impo
 <p class="x-ink2" style="margin:0;max-width:60ch;font-family:${BODY_FONT};font-size:17px;line-height:27px;color:${C.ink2};">${spec.lead}</p>
 </td></tr>
 
-<tr><td class="x-px x-bg" bgcolor="${C.paper}" align="left" style="background-color:${C.paper};padding:24px 40px 0 40px;">
+${withAct ? `<tr><td class="x-px x-bg" bgcolor="${C.paper}" align="left" style="background-color:${C.paper};padding:24px 40px 0 40px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td class="x-rule x-bg" bgcolor="${C.paper}" style="background-color:${C.paper};border-left:2px solid ${C.line3};padding:2px 0 2px 20px;">
 <p class="x-quote x-ink x-serif" style="margin:0;max-width:60ch;font-family:${HEAD_FONT};font-size:20px;line-height:30px;font-style:italic;font-weight:400;color:${C.ink};">${actBlock()}</p>
 </td></tr></table>
 </td></tr>
-
+` : ''}
 <tr><td class="x-px x-bg" bgcolor="${C.paper}" align="left" style="background-color:${C.paper};padding:24px 40px 0 40px;">
 <p class="x-ink2" style="margin:0;max-width:60ch;font-family:${BODY_FONT};font-size:17px;line-height:27px;color:${C.ink2};">${spec.closer}</p>
 </td></tr>
@@ -369,12 +377,11 @@ ${coralButton(href, spec.cta)}
     plain(spec.headline),
     '',
     spec.lead,
-    '',
-    actBlock(),
+    ...(withAct ? ['', actBlock()] : []),
     '',
     spec.closer,
     '',
-    `${spec.cta} ${UTM_BASE}?${utmQuery(spec, '&')}`,
+    `${spec.cta} ${textHref}`,
     '',
     plain(spec.discreetLine),
     '',

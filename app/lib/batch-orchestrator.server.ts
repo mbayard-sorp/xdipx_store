@@ -50,6 +50,7 @@ import { getAskEmmaVocabulary } from '~/lib/ask-emma-vocab.server'
 import { applyFullEnrichmentWrites } from '~/lib/import-enrich.server'
 import { logApiTokens } from '~/lib/token-log.server'
 import { kvSet, kvDel, KV_KEYS } from '~/lib/kv.server'
+import { secondsUntilNextHour } from '~/lib/neon-quiet'
 import { drainToolTokens } from '~/lib/claude.server'
 import { SONNET } from './models.server'
 
@@ -182,12 +183,6 @@ export async function enqueueBatchJob(args: EnqueueBatchJobArgs): Promise<{ jobI
  * Select up to maxJobs in-flight batch_jobs and call advanceJob for each.
  * Each advanceJob does ONE retrieve + optionally one submit -- cheap, fits 60s.
  */
-/**
- * How long the poller may skip DB checks after finding zero in-flight jobs.
- * Bounds the worst-case delay for a job whose idle-flag delete was lost
- * (KV outage at enqueue time) to one TTL window.
- */
-const POLLER_IDLE_TTL_SECONDS = 30 * 60
 
 export async function advanceInflightJobs(opts: {
   maxJobs?:      number
@@ -208,7 +203,7 @@ export async function advanceInflightJobs(opts: {
   // its Neon query until a job is enqueued (which deletes the flag) or the
   // TTL lapses. Keeps Neon compute asleep between enrichment runs.
   if (rows.length === 0) {
-    await kvSet(KV_KEYS.enrichmentPollerIdle, Date.now(), POLLER_IDLE_TTL_SECONDS)
+    await kvSet(KV_KEYS.enrichmentPollerIdle, Date.now(), secondsUntilNextHour())
     return result
   }
 

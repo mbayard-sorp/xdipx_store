@@ -115,6 +115,9 @@ import kbBrandFaq          from '../schemas/kbBrandFaq.js'
 // (additive; existing schemas untouched).
 import socialLanding       from '../schemas/socialLanding.js'
 
+// Lube picker (/lube) wording and editorial pins. Singleton, additive.
+import lubePickerConfig    from '../schemas/lubePickerConfig.js'
+
 // Panel deck — the doors below the storefront headliner. Deck singleton
 // plus its row/tile object types. Additive; placed on the page by the
 // storefrontHome layout singleton, so nothing renders until that enables it.
@@ -284,6 +287,7 @@ export const schemaTypes = [
   kbBrandFaq,
   // Social bio-link landing (/social), featured product + Emma blurb. Singleton.
   socialLanding,
+  lubePickerConfig,
   // Panel deck — doors below the headliner. Singleton + object types.
   panelDeck,
   panelLink,

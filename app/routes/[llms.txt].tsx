@@ -13,6 +13,7 @@
 import { UNLISTED_COLLECTION_HANDLES } from '~/lib/collection-taxonomy'
 import { getBlogCategories, getBlogPostsForSitemap, getPageList, getProductHandlesForSitemap, getComparisonList } from '~/lib/sanity.server'
 import { getCollectionsForSitemap, getLiveDealHandle } from '~/lib/shopify.server'
+import { isLubePickerLive } from '~/lib/lube-index.server'
 
 const BASE_URL = 'https://xdipx.com'
 
@@ -54,7 +55,7 @@ export async function loader() {
       return fallback
     })
 
-  const [products, collections, blogPosts, blogCategories, pages, liveDealHandle, comparisons] = await Promise.all([
+  const [products, collections, blogPosts, blogCategories, pages, liveDealHandle, comparisons, lubePickerLive] = await Promise.all([
     guard(getProductHandlesForSitemap(), [], 'getProductHandlesForSitemap'),
     guard(getCollectionsForSitemap(), [], 'getCollectionsForSitemap'),
     guard(getBlogPostsForSitemap(), [], 'getBlogPostsForSitemap'),
@@ -62,6 +63,7 @@ export async function loader() {
     guard(getPageList(), [], 'getPageList'),
     guard(getLiveDealHandle(), null, 'getLiveDealHandle'),
     guard(getComparisonList(), [], 'getComparisonList'),
+    guard(isLubePickerLive(), false, 'isLubePickerLive'),
   ])
 
   const lines: string[] = []
@@ -104,6 +106,7 @@ export async function loader() {
   lines.push('')
   lines.push(`- [Homepage](${BASE_URL}/)`)
   lines.push(`- [Discover](${BASE_URL}/discover): guided product finder`)
+  if (lubePickerLive) lines.push(`- [Find your lube](${BASE_URL}/lube): lube finder by use, toy material and condoms`)
   lines.push(`- [New arrivals](${BASE_URL}/new): newest first`)
   lines.push(`- [Collections](${BASE_URL}/collections): collections hub`)
   lines.push(`- [FAQ](${BASE_URL}/faq)`)
@@ -222,6 +225,7 @@ export async function loader() {
   lines.push(`- [FAQ](${BASE_URL}/faq.md)`)
   lines.push(`- [About](${BASE_URL}/about.md)`)
   lines.push(`- [Emma](${BASE_URL}/contributors/emma.md)`)
+  if (lubePickerLive) lines.push(`- [Find your lube](${BASE_URL}/lube.md)`)
   for (const p of filteredPages) {
     const name = (p.title || humanizeHandle(p.slug)).replace(/[[\]]/g, '')
     lines.push(`- [${name}](${BASE_URL}/pages/${p.slug}.md)`)

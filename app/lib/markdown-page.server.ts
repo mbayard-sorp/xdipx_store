@@ -1121,3 +1121,101 @@ export function pseoComboToMarkdown(combo: PseoComboMarkdownInput): string {
 
   return lines.join('\n')
 }
+
+// ─── lubeToMarkdown ──────────────────────────────────────────────────────────
+// The /lube.md twin of the lube picker. Every sentence arrives from the caller,
+// which reads it from app/lib/lube-lines.ts or the picker's copy config, so
+// this function adds no compatibility claim of its own.
+
+export interface LubeMarkdownData {
+  h1: string
+  intro: string
+  questions: Array<{ text: string; answers: string[] }>
+  rules: string[]
+  defaultPick: { handle: string; title: string; brand: string; price: string; factLine: string } | null
+  /** The no-answer list, already capped by the caller, and how many more there are. */
+  list?: { items: Array<{ handle: string; title: string; brand: string; price: string; priceFrom: boolean }>; more: number } | undefined
+  text: {
+    asksHeading: string
+    skippable: string
+    decidesHeading: string
+    decides: string
+    unknown: string
+    rulesHeading: string
+    defaultHeading: string
+    interactive: string
+    listHeading?: string | undefined
+    /** Has a {count} placeholder. */
+    listMore?: string | undefined
+    /** Has a {price} placeholder. */
+    fromPrice?: string | undefined
+  }
+}
+
+export function lubeToMarkdown(data: LubeMarkdownData): string {
+  const path = '/lube'
+  const lines: string[] = []
+
+  lines.push(`# ${data.h1}`)
+  lines.push('')
+  lines.push(`> ${data.intro}`)
+  lines.push('')
+  lines.push(`${data.text.interactive}: ${BASE_URL}${path}`)
+  lines.push('')
+
+  lines.push(`## ${data.text.asksHeading}`)
+  lines.push('')
+  for (const q of data.questions) {
+    lines.push(`- ${q.text} ${q.answers.join(', ')}.`)
+  }
+  lines.push('')
+  lines.push(data.text.skippable)
+  lines.push('')
+
+  lines.push(`## ${data.text.decidesHeading}`)
+  lines.push('')
+  lines.push(data.text.decides)
+  lines.push('')
+  lines.push(data.text.unknown)
+  lines.push('')
+
+  if (data.rules.length > 0) {
+    lines.push(`### ${data.text.rulesHeading}`)
+    lines.push('')
+    for (const r of data.rules) lines.push(`- ${r}`)
+    lines.push('')
+  }
+
+  if (data.defaultPick) {
+    const p = data.defaultPick
+    const price = Number(p.price)
+    lines.push(`## ${data.text.defaultHeading}`)
+    lines.push('')
+    const brand = p.brand ? `${p.brand}, ` : ''
+    lines.push(
+      `- [${brand}${p.title}](${BASE_URL}/products/${p.handle})` +
+        (Number.isFinite(price) ? `: $${price.toFixed(2)}` : '') +
+        (p.factLine ? `. ${p.factLine}` : ''),
+    )
+    lines.push('')
+  }
+
+  if (data.list && data.list.items.length > 0 && data.text.listHeading) {
+    lines.push(`## ${data.text.listHeading}`)
+    lines.push('')
+    for (const it of data.list.items) {
+      const n = Number(it.price)
+      const price = Number.isFinite(n) ? `$${n.toFixed(2)}` : ''
+      const shown = price && it.priceFrom && data.text.fromPrice ? data.text.fromPrice.replace('{price}', price) : price
+      lines.push(`- [${it.brand ? `${it.brand}, ` : ''}${it.title}](${BASE_URL}/products/${it.handle})${shown ? `: ${shown}` : ''}`)
+    }
+    if (data.list.more > 0 && data.text.listMore) {
+      lines.push('')
+      lines.push(data.text.listMore.replace('{count}', String(data.list.more)))
+    }
+    lines.push('')
+  }
+
+  lines.push(mdFooter(path))
+  return lines.join('\n')
+}

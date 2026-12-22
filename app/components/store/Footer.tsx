@@ -1,5 +1,7 @@
 import { Link } from 'react-router'
 import type { SocialLink, SocialPlatform, FooterColumn, FooterQuickLink } from '~/types/cms'
+import { lubeUrl } from '~/lib/lube-params'
+import { LUBE_ENTRY_COPY } from '~/lib/lube-entry-copy'
 
 interface FooterProps {
   socialLinks?: SocialLink[]
@@ -27,6 +29,8 @@ interface FooterProps {
    * footer's real last content instead of past `<main>`'s.
    */
   reserveMobileTabBar?: boolean
+  /** Lube picker launch gate (layout loader). Adds its link after "Lubricants". */
+  lubePickerLive?: boolean
 }
 
 const currentYear = new Date().getFullYear()
@@ -61,6 +65,13 @@ const FALLBACK_CATEGORY_LINKS: QuickLink[] = [
   { label: 'Bestsellers', href: '/collections/best-sellers' },
 ]
 
+/** Insert the lube picker link directly after the Lubricants link, or at the end. */
+function withLubePickerLink(links: QuickLink[]): QuickLink[] {
+  const link: QuickLink = { label: LUBE_ENTRY_COPY.footer.cta, href: lubeUrl({ entry: 'footer' }) }
+  const at = links.findIndex(l => l.href.split('?')[0] === '/collections/lubricants')
+  return at === -1 ? [...links, link] : [...links.slice(0, at + 1), link, ...links.slice(at + 1)]
+}
+
 /**
  * A quiet, typographic sitewide link row. Deliberately subordinate to the
  * footer columns above it: ink-4 heading, ink-3 links, no logos, no cards.
@@ -90,9 +101,10 @@ function QuickLinkRow({ heading, links }: { heading: string; links: QuickLink[] 
   )
 }
 
-export function Footer({ socialLinks = [], footerColumns = [], brandLinks, categoryLinks, logoUrl, logoAlt = 'xdipx', tagline, discreetHeading, discreetBody, copyright, disclaimer, reserveMobileTabBar = false }: FooterProps) {
+export function Footer({ socialLinks = [], footerColumns = [], brandLinks, categoryLinks, logoUrl, logoAlt = 'xdipx', tagline, discreetHeading, discreetBody, copyright, disclaimer, reserveMobileTabBar = false, lubePickerLive = false }: FooterProps) {
   const brandRow    = brandLinks?.length    ? brandLinks    : FALLBACK_BRAND_LINKS
-  const categoryRow = categoryLinks?.length ? categoryLinks : FALLBACK_CATEGORY_LINKS
+  const baseCategoryRow = categoryLinks?.length ? categoryLinks : FALLBACK_CATEGORY_LINKS
+  const categoryRow = lubePickerLive ? withLubePickerLink(baseCategoryRow) : baseCategoryRow
   return (
     <footer className={`bg-ink text-white/80 pt-12 ${reserveMobileTabBar ? 'pb-20 md:pb-8' : 'pb-8'}`}>
       {/* Doctrine band container (mx-auto max-w-[1320px] px-6 md:px-16), not the

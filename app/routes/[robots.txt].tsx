@@ -22,6 +22,8 @@ const DISALLOW = [
   'Disallow: /mcp/',
   'Disallow: /*.data',
   'Disallow: /__manifest',
+  // Answered lube picker states are noindex and canonical to /lube; this stops the crawl spend too.
+  'Disallow: /lube?',
 ]
 
 const GENERIC_BLOCKS = ['User-agent: *', 'Allow: /', ...DISALLOW, '']
