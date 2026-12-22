@@ -36,6 +36,7 @@ import { kvDel, kvSet, KV_KEYS } from './kv.server'
 import { assembleDailyEmail, type EmailSection } from './email-daily.server'
 import { addTracking, hasUnrenderedTags, injectPreheader, renderTemplate } from './email-template'
 import { clickToken, openToken, unsubscribeToken } from './email-tokens.server'
+import { FLOWS, SAMPLE_FLOW_EVENT, type FlowContent, type FlowId } from './email-flows'
 
 export const INHOUSE_SEND_VALVE = 'email_inhouse_send_enabled'
 
@@ -294,14 +295,31 @@ export interface RenderedMessage {
   headers: Record<string, string>
 }
 
+export interface PersonalizeTarget {
+  id: number
+  email: string
+  campaignKey: string
+  properties: Record<string, string | null>
+  /** A flow message's trigger event (`event.X` in its template). */
+  event?: Record<string, unknown>
+  firstName?: string | null
+}
+
 /** One recipient's copy: their unsubscribe link, add-ons, tracked links and List-Unsubscribe headers. */
 export function personalize(
   base: { html: string; text: string },
-  msg: { id: number; email: string; campaignKey: string; properties: Record<string, string | null> },
+  msg: PersonalizeTarget,
   cfg: Pick<SenderConfig, 'appUrl' | 'address' | 'configurationSet'>,
 ): RenderedMessage {
   const unsubscribeUrl = `${cfg.appUrl}/email/unsubscribe?t=${unsubscribeToken({ email: msg.email, campaignKey: msg.campaignKey })}`
-  const ctx = { properties: msg.properties, address: cfg.address, unsubscribeUrl, preferencesUrl: unsubscribeUrl }
+  const ctx = {
+    properties: msg.properties,
+    address: cfg.address,
+    unsubscribeUrl,
+    preferencesUrl: unsubscribeUrl,
+    ...(msg.event ? { event: msg.event } : {}),
+    ...(msg.firstName !== undefined ? { firstName: msg.firstName } : {}),
+  }
   const html = addTracking(renderTemplate(base.html, ctx, { mode: 'html' }), {
     wrap: (url) => `${cfg.appUrl}/email/c/${clickToken(msg.id, url)}`,
     pixelUrl: `${cfg.appUrl}/email/o/${openToken(msg.id)}.gif`,
@@ -321,6 +339,35 @@ export function personalize(
       ...(cfg.configurationSet ? { 'X-SES-CONFIGURATION-SET': cfg.configurationSet } : {}),
     },
   }
+}
+
+/**
+ * A flow message's copy. Flow content carries tags in the subject and preview
+ * too (the product name), so those render first; then the body goes through
+ * `personalize` like any campaign.
+ */
+export function renderFlowMessage(
+  content: FlowContent,
+  msg: PersonalizeTarget,
+  cfg: Pick<SenderConfig, 'appUrl' | 'address' | 'configurationSet'>,
+): RenderedMessage & { subject: string } {
+  const ctx = {
+    properties: msg.properties,
+    address: cfg.address,
+    unsubscribeUrl: '',
+    preferencesUrl: '',
+    ...(msg.event ? { event: msg.event } : {}),
+    ...(msg.firstName !== undefined ? { firstName: msg.firstName } : {}),
+  }
+  const subject = renderTemplate(content.subject, ctx, { mode: 'text' }).trim()
+  const preview = renderTemplate(content.preview, ctx, { mode: 'text' }).trim()
+  if (!subject || hasUnrenderedTags(subject) || hasUnrenderedTags(preview)) throw new Error('flow subject or preview did not render')
+  return { subject, ...personalize({ html: injectPreheader(content.html, preview), text: content.text }, msg, cfg) }
+}
+
+function isFlowContent(v: unknown): v is FlowContent & { event?: Record<string, unknown> } {
+  const c = v as Partial<FlowContent> | null
+  return !!c && typeof c.subject === 'string' && typeof c.preview === 'string' && typeof c.html === 'string' && typeof c.text === 'string'
 }
 
 // ─── Transport ──────────────────────────────────────────────────────────────
@@ -383,6 +430,31 @@ export async function sendTestEmail(sendId: number, to: string): Promise<{ ok: t
   }
 }
 
+/** Sends every step of one flow to `to` with a sample event, outside the queue. Valve-independent, like sendTestEmail. */
+export async function sendFlowTestEmail(flowId: FlowId, to: string): Promise<{ ok: true; sent: number } | { ok: false; error: string }> {
+  const cfg = senderConfig()
+  if (!cfg.ok) return { ok: false, error: `missing env: ${cfg.missing.join(', ')}` }
+  const def = FLOWS[flowId]
+  const transport = await smtpTransport(cfg.config)
+  let sent = 0
+  try {
+    for (const step of def.steps) {
+      const m = renderFlowMessage(
+        step.content(),
+        { id: 0, email: to, campaignKey: `test-flow:${flowId}:${step.key}`, properties: {}, event: SAMPLE_FLOW_EVENT, firstName: 'Sam' },
+        cfg.config,
+      )
+      await transport.send({ from: cfg.config.from, replyTo: cfg.config.replyTo, to, ...m, subject: `[TEST ${def.name}, ${step.key}] ${m.subject}` })
+      sent++
+    }
+    return { ok: true, sent }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    transport.close()
+  }
+}
+
 // ─── Queue drain (cron) ─────────────────────────────────────────────────────
 
 export interface DrainResult {
@@ -401,6 +473,8 @@ interface ClaimedRow {
   email: string
   attempts: number
   properties: Record<string, string | null> | null
+  first_name: string | null
+  content: unknown
 }
 
 /** Lets the 5-minute cron skip Neon until enqueueCampaign or the TTL clears it. */
@@ -432,8 +506,9 @@ export async function drainQueue(opts: { transport?: MailTransport; sleep?: (ms:
     )
     update email_messages m set status = 'sending', claimed_at = now(), attempts = m.attempts + 1
     from picked where m.id = picked.id
-    returning m.id, m.campaign_key, m.email, m.attempts,
-      (select c.properties from email_contacts c where c.email = m.email) as properties`)
+    returning m.id, m.campaign_key, m.email, m.attempts, m.content,
+      (select c.properties from email_contacts c where c.email = m.email) as properties,
+      (select c.first_name from email_contacts c where c.email = m.email) as first_name`)
   const rows = ((claimed as unknown as { rows?: ClaimedRow[] }).rows ?? []) as ClaimedRow[]
   result.claimed = rows.length
   if (!rows.length) {
@@ -463,20 +538,23 @@ export async function drainQueue(opts: { transport?: MailTransport; sleep?: (ms:
         result.suppressed++
         continue
       }
-      const entry = bases.get(row.campaign_key)
-      if (!entry?.base) {
+      const flowContent = isFlowContent(row.content) ? row.content : null
+      const entry = flowContent ? null : bases.get(row.campaign_key)
+      if (!flowContent && !entry?.base) {
         await db.update(emailMessages).set({ status: 'failed', error: 'campaign content missing' }).where(eq(emailMessages.id, row.id))
         result.failed++
         continue
       }
       const started = Date.now()
       try {
-        const m = personalize(entry.base, { id: row.id, email: row.email, campaignKey: row.campaign_key, properties: row.properties ?? {} }, cfg)
+        const target: PersonalizeTarget = { id: row.id, email: row.email, campaignKey: row.campaign_key, properties: row.properties ?? {}, firstName: row.first_name }
+        const m = flowContent
+          ? renderFlowMessage(flowContent, { ...target, event: flowContent.event ?? {} }, cfg)
+          : { subject: entry?.send.subject ?? '', ...personalize(entry?.base as { html: string; text: string }, target, cfg) }
         const { providerMessageId } = await transport.send({
           from: cfg.from,
           replyTo: cfg.replyTo,
           to: row.email,
-          subject: entry.send.subject ?? '',
           ...m,
         })
         await db.update(emailMessages).set({ status: 'sent', sentAt: new Date(), providerMessageId, error: null }).where(eq(emailMessages.id, row.id))
@@ -496,7 +574,8 @@ export async function drainQueue(opts: { transport?: MailTransport; sleep?: (ms:
   }
 
   // A campaign with nothing left queued or in flight is done: mark the ledger row sent.
-  for (const key of keys) {
+  // Flow messages have no ledger row.
+  for (const key of keys.filter((k) => bases.has(k))) {
     const open = await db.execute(sql`select 1 from email_messages where campaign_key = ${key} and status in ('queued', 'sending') limit 1`)
     if (((open as unknown as { rows?: unknown[] }).rows ?? []).length === 0) {
       await db.update(emailSends).set({ status: 'sent', sentAt: new Date() }).where(and(eq(emailSends.campaignKey, key), eq(emailSends.status, 'drafted')))

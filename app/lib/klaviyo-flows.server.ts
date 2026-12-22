@@ -18,6 +18,7 @@
  * Create Flow reference documents). The rest of the app stays on 2024-10-15.
  */
 
+import { skipKlaviyoWrite } from './klaviyo-retire.server'
 import {
   EMAIL_HEADER_PX,
   FLOW_EMAILS,
@@ -51,6 +52,7 @@ export const FLOW_TRIGGER_METRICS: Record<FlowSlug, string> = {
 }
 
 async function flowFetch<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  if (await skipKlaviyoWrite(method, path, 'klaviyo-flows')) return {} as T
   const init: RequestInit = {
     method,
     headers: {

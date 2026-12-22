@@ -71,6 +71,45 @@ describe('config + provider id', () => {
   })
 })
 
+describe('renderFlowMessage', () => {
+  it('renders a flow email per reader: product in the subject, preview, unsubscribe, tracked links', async () => {
+    const { renderFlowMessage } = await import('./email-sender.server')
+    const { FLOWS } = await import('./email-flows')
+    const content = FLOWS['cart-abandonment'].steps[0]!.content()
+    const m = renderFlowMessage(
+      content,
+      {
+        id: 41,
+        email: 'reader@x.co',
+        campaignKey: 'flow:cart-abandonment:cart-1h:7',
+        properties: {},
+        event: { ProductName: 'The Compass Wand', ProductURL: 'https://xdipx.com/products/the-compass-wand', ProductType: 'wand', HeaderImageURL: 'https://cdn.shopify.com/h.jpg' },
+        firstName: null,
+      },
+      cfg,
+    )
+    expect(m.subject).toBe('The Compass Wand is in your cart')
+    expect(m.html).toContain('Exactly where you left it.')
+    expect(m.html).toContain('A wand is the sure thing')
+    expect(m.html).toContain('https://cdn.shopify.com/h.jpg')
+    expect(m.html).not.toMatch(/\{%|\{\{/)
+    expect(m.text).not.toMatch(/\{%|\{\{/)
+    expect(m.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click')
+    const tracked = /href="(https:\/\/xdipx\.com\/email\/c\/[^"]+)"/.exec(m.html)?.[1]
+    expect(tracked).toBeDefined()
+    const click = readClickToken(tracked!.split('/email/c/')[1]!.replace(/&amp;/g, '&'))
+    expect(click?.messageId).toBe(41)
+    expect(click?.url).toContain('utm_source=xdipx')
+  })
+
+  it('refuses a flow email whose subject renders empty', async () => {
+    const { renderFlowMessage } = await import('./email-sender.server')
+    expect(() =>
+      renderFlowMessage({ subject: '{{ event.Nothing }}', preview: '', html: '<body></body>', text: '' }, { id: 1, email: 'a@b.co', campaignKey: 'k', properties: {} }, cfg),
+    ).toThrow()
+  })
+})
+
 describe('drainQueue negative cache', () => {
   it('marks the queue idle when the valve is off, so the cron stops waking Neon', async () => {
     kvSet.mockClear()

@@ -9,11 +9,14 @@ import {
 } from 'react-router'
 import { requireCustomer } from '~/lib/customer-session.server'
 import { customerAPI } from '~/lib/customer-api.server'
+import { subscribeToList, unsubscribeFromList } from '~/lib/klaviyo.server'
 import {
-  getProfileSubscriptions,
-  subscribeToList,
-  unsubscribeFromList,
-} from '~/lib/klaviyo.server'
+  getPreferences,
+  preferenceListsFromEnv,
+  setPreference,
+  unsubscribeEverywhere,
+  type PreferenceList,
+} from '~/lib/email-preferences.server'
 import { Toggle } from '~/components/account/Toggle'
 import { Toast } from '~/components/account/Toast'
 import { ConfirmDialog } from '~/components/account/ConfirmDialog'
@@ -57,13 +60,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const profile = await api.getProfile()
   if (!profile) throw redirect('/account/login')
 
-  const subs = await getProfileSubscriptions(profile.email)
-
-  // Build a map from listId → subscribed for easy lookup
-  const subsMap = new Map(subs.map(s => [s.listId, s.subscribed]))
-
-  const DAILY_DEAL_LIST_ID = process.env['KLAVIYO_LIST_ID_DAILY_DEAL']
-  const WAITLIST_LIST_ID   = process.env['KLAVIYO_LIST_ID_WAITLIST']
+  // Our own tables are the source of truth since in-house email phase 3.
+  const { dailyDeal: DAILY_DEAL_LIST_ID, waitlist: WAITLIST_LIST_ID } = preferenceListsFromEnv()
+  const subsMap = await getPreferences(profile.email, knownLists())
 
   const rows: PreferenceRow[] = []
 
@@ -90,6 +89,29 @@ export async function loader({ request }: LoaderFunctionArgs) {
   return { email: profile.email, rows }
 }
 
+/** The lists this page manages; the waitlist row also covers per-product waitlists. */
+function knownLists(): PreferenceList[] {
+  const { dailyDeal, waitlist } = preferenceListsFromEnv()
+  const lists: PreferenceList[] = []
+  if (dailyDeal) lists.push({ listId: dailyDeal })
+  if (waitlist) lists.push({ listId: waitlist, waitlist: true })
+  return lists
+}
+
+/**
+ * Keeps Klaviyo in step while it still runs. Best effort and awaited (Vercel
+ * drops work left after the response). With email_klaviyo_retired on, these
+ * write nothing to Klaviyo.
+ */
+async function syncKlaviyo(listId: string, email: string, subscribed: boolean): Promise<void> {
+  try {
+    if (subscribed) await subscribeToList(listId, email)
+    else await unsubscribeFromList(listId, email)
+  } catch (err) {
+    console.error(`[preferences] Klaviyo sync failed for list=${listId}:`, err)
+  }
+}
+
 // ── Action ───────────────────────────────────────────────────────────────────
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -110,16 +132,14 @@ export async function action({ request }: ActionFunctionArgs) {
       )
     }
 
-    // We call subscribeToList / unsubscribeFromList DIRECTLY instead of going
-    // through `updatePreferences`, which internally swallows per-entry errors.
-    // The account-delete flow wants best-effort cleanup; /account/preferences
-    // wants the opposite — if Klaviyo rejects the call, the user should see it.
+    // Our own write is the one that counts, so a failure there is shown to
+    // the customer. The Klaviyo copy after it is best effort.
+    const list = knownLists().find(l => l.listId === listId)
+    if (!list) {
+      return data<ActionResponse>({ error: 'Unknown preference.', intent: 'toggle', listId }, { status: 400 })
+    }
     try {
-      if (subscribed) {
-        await subscribeToList(listId, profile.email)
-      } else {
-        await unsubscribeFromList(listId, profile.email)
-      }
+      await setPreference(profile.email, list, subscribed)
     } catch (err) {
       console.error('[preferences.toggle] failed:', err)
       return data<ActionResponse>(
@@ -128,6 +148,7 @@ export async function action({ request }: ActionFunctionArgs) {
       )
     }
 
+    await syncKlaviyo(listId, profile.email, subscribed)
     return data<ActionResponse>({ ok: true, intent: 'toggle', listId, subscribed })
   }
 
@@ -140,29 +161,18 @@ export async function action({ request }: ActionFunctionArgs) {
       )
     }
 
-    // Same reason as `toggle`: the library `unsubscribeAll` is best-effort and
-    // would report success even when every call fails. Expand the known list
-    // ids inline and track per-list failures so the UI can tell the truth.
-    const knownListIds = [
-      process.env['KLAVIYO_LIST_ID_DAILY_DEAL'],
-      process.env['KLAVIYO_LIST_ID_WAITLIST'],
-    ].filter((id): id is string => !!id)
-
-    const failures: string[] = []
-    for (const listId of knownListIds) {
-      try {
-        await unsubscribeFromList(listId, profile.email)
-      } catch (err) {
-        console.error(`[preferences.unsubscribe-all] failed for list=${listId}:`, err)
-        failures.push(listId)
-      }
-    }
-    if (failures.length > 0) {
+    // Our suppression is what stops every send, so it must succeed; the
+    // Klaviyo copies after it are best effort.
+    try {
+      await unsubscribeEverywhere(profile.email)
+    } catch (err) {
+      console.error('[preferences.unsubscribe-all] failed:', err)
       return data<ActionResponse>(
         { error: 'Could not unsubscribe from all lists. Please try again.', intent: 'unsubscribe-all' },
         { status: 500 },
       )
     }
+    for (const list of knownLists()) await syncKlaviyo(list.listId, profile.email, false)
 
     return data<ActionResponse>({ ok: true, intent: 'unsubscribe-all' })
   }

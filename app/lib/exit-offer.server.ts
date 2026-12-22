@@ -42,6 +42,11 @@ const OFFERS: Record<string, ExitOffer> = {
   },
 }
 
+/** Every exit-offer list, so the in-house sender knows which signups start the exit-offer flow. */
+export function exitOfferListIds(): string[] {
+  return Object.values(OFFERS).map((o) => o.listId)
+}
+
 export function getExitOffer(slug: string): ExitOffer | null {
   return OFFERS[slug.toLowerCase()] ?? null
 }
