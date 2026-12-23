@@ -1065,14 +1065,15 @@ export function createCronRoutes() {
       }
       // Flows first, so a step that came due is queued and goes out in this same run.
       const { advanceFlows, flowIdleTtlSeconds } = await import('../app/lib/email-flows.server.js')
+      const { secondsUntilNextHour } = await import('../app/lib/neon-quiet.js')
       const flows = await advanceFlows()
       const { drainQueue } = await import('../app/lib/email-sender.server.js')
       const result = await drainQueue()
-      // drainQueue marks the queue idle for an hour when it finds nothing to
-      // send. A flow step due sooner shortens that, or cancels it when due
+      // drainQueue marks the queue idle until the next :00 when it finds nothing
+      // to send. A flow step due sooner shortens that, or cancels it when due
       // within one tick, so the negative cache never delays a flow email.
       if (!flows.skipped && (await kvGet(KV_KEYS.emailQueueIdle)) != null) {
-        const ttl = flowIdleTtlSeconds(flows.nextDueAt, new Date(), 60 * 60)
+        const ttl = flowIdleTtlSeconds(flows.nextDueAt, new Date(), secondsUntilNextHour())
         if (ttl === null) await kvDel(KV_KEYS.emailQueueIdle)
         else await kvSet(KV_KEYS.emailQueueIdle, Date.now(), ttl)
       }

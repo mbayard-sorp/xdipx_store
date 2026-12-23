@@ -113,8 +113,14 @@ describe('renderFlowMessage', () => {
 describe('drainQueue negative cache', () => {
   it('marks the queue idle when the valve is off, so the cron stops waking Neon', async () => {
     kvSet.mockClear()
-    const r = await drainQueue()
-    expect(r.skipped).toBe('valve-off')
-    expect(kvSet).toHaveBeenCalledWith('email:queue:idle', expect.any(Number), 3600)
+    vi.useFakeTimers({ now: new Date('2026-12-23T17:05:11Z'), toFake: ['Date'] })
+    try {
+      const r = await drainQueue()
+      expect(r.skipped).toBe('valve-off')
+      // 17:05:11 to 18:00:00. A flat hour would outlive the 18:05 tick and drift.
+      expect(kvSet).toHaveBeenCalledWith('email:queue:idle', expect.any(Number), 3289)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
