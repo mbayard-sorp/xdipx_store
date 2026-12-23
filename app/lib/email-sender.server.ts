@@ -33,6 +33,7 @@ import { db } from './db.server'
 import { emailContacts, emailListMembers, emailMessages, emailSends, emailSuppressions } from '../../db/schema'
 import { getPipelineSetting } from './feed-processor.server'
 import { kvDel, kvSet, KV_KEYS } from './kv.server'
+import { secondsUntilNextHour } from './neon-quiet'
 import { assembleDailyEmail, type EmailSection } from './email-daily.server'
 import { addTracking, hasUnrenderedTags, injectPreheader, renderTemplate } from './email-template'
 import { clickToken, openToken, unsubscribeToken } from './email-tokens.server'
@@ -43,14 +44,6 @@ export const INHOUSE_SEND_VALVE = 'email_inhouse_send_enabled'
 const MAX_ATTEMPTS = 3
 /** A row claimed this long ago and still `sending` belonged to a run that died; requeue it. */
 const STALE_CLAIM_MINUTES = 15
-/**
- * How long /cron/email-queue may skip Neon after a drain found the valve off
- * or nothing to claim. enqueueCampaign clears the flag, so a real send starts
- * on the next tick; the TTL only bounds a lost delete or a stale `sending` row
- * left by a run that died (those are reclaimed after STALE_CLAIM_MINUTES).
- */
-const QUEUE_IDLE_TTL_SECONDS = 60 * 60
-
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
 }
@@ -477,9 +470,18 @@ interface ClaimedRow {
   content: unknown
 }
 
-/** Lets the 5-minute cron skip Neon until enqueueCampaign or the TTL clears it. */
+/**
+ * Lets the 5-minute cron skip Neon after a drain found the valve off or nothing
+ * to claim. enqueueCampaign clears the flag, so a real send starts on the next
+ * tick; the TTL only bounds a lost delete or a stale `sending` row left by a
+ * run that died (those are reclaimed after STALE_CLAIM_MINUTES).
+ *
+ * The flag lapses at the next :00, not a flat hour later. A flat hour outlived
+ * the tick one hour on by a few seconds, so the re-check slid five minutes
+ * later every hour and woke Neon on its own for most of the day.
+ */
 async function markQueueIdle(): Promise<void> {
-  await kvSet(KV_KEYS.emailQueueIdle, Date.now(), QUEUE_IDLE_TTL_SECONDS).catch(() => {})
+  await kvSet(KV_KEYS.emailQueueIdle, Date.now(), secondsUntilNextHour()).catch(() => {})
 }
 
 export async function drainQueue(opts: { transport?: MailTransport; sleep?: (ms: number) => Promise<void>; deadlineMs?: number } = {}): Promise<DrainResult> {
