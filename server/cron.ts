@@ -278,7 +278,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/discontinued-sweep
-   * Schedule: 11:45 PM — archive products the Nalpac feed now marks discontinued.
+   * Schedule: 23:00 UTC — archive products the Nalpac feed now marks discontinued.
    *
    * Replaces /cron/daily-feed-processor, which also scored the feed and staged
    * the next daily deal. Daily deals are retired; the sweep is the part worth
@@ -397,7 +397,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/notebook-zero-day
-   * Schedule: 23:40 UTC — after the content recovery firing (suggested 22:00
+   * Schedule: 23:00 UTC — after the content recovery firing (suggested 22:00
    * UTC, see routine-content-daily.md Step 0b) has had time to finish. With
    * content_team_enabled and content_team_autopublish both on, counts today's
    * published blogPost rows; at zero it files a P1 code ticket (dedupeKey
@@ -613,7 +613,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/blocker-list
-   * Schedule: daily 13:30 UTC (approx 6:30a Pacific) — the owner blocker list,
+   * Schedule: daily 14:00 UTC (approx 7a Pacific) — the owner blocker list,
    * sent as its own short email half an hour after the digest. Deliberately
    * NOT a digest section: a task list welded to a fourteen-section ops report
    * reads as reference material, which is how blockers went unnoticed for
@@ -667,7 +667,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/indexnow-push
-   * Schedule: daily 04:40 UTC — bulk IndexNow submission.
+   * Schedule: daily 04:00 UTC — bulk IndexNow submission.
    * ?scope=stale (default) pushes the cached-bad-verdict URLs that need a
    * recrawl signal (~1,565 today: noindex + duplicate-canonical leftovers
    * from the May outage, minus the dead ones we trust), union the sitemap
@@ -699,7 +699,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/seo-daily
-   * Schedule: daily 12:30 UTC — 30 min before the 13:00 owner digest, so the
+   * Schedule: daily 12:00 UTC — an hour before the 13:00 owner digest, so the
    * digest reads a fresh row. Computes week-over-week index deltas and 24h
    * coverage transitions, runs the live regression tripwire (200 +
    * self-canonical + no noindex + parseable JSON-LD on a sampled page set),
@@ -720,8 +720,8 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/neon-burn-watch
-   * Schedule: daily 12:45 UTC, a quarter-hour minute the compute is already
-   * awake for the 15-minute crons, so the watch never causes a wake of its own.
+   * Schedule: daily 12:00 UTC, on the top-of-hour tick the compute is already
+   * awake for, so the watch never causes a wake of its own.
    * Owner direction 2026-11-27: spend only what keeps the site alive. Reads the
    * compute's awake streak and per-table activity, diffs it against the prior
    * week (snapshots in KV, no Neon writes), and files a deduped `code` ticket
@@ -740,7 +740,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/conversation-quality-daily
-   * Schedule: daily 03:20 UTC — well after midnight UTC so it always
+   * Schedule: daily 03:00 UTC — well after midnight UTC so it always
    * aggregates a fully-closed prior day across every timezone that matters
    * here. Aggregates yesterday's sms_turns (the unified per-turn log for
    * web/sms/voice) into conversation_quality_daily: sessions, turns,
@@ -931,7 +931,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/reprice-below-wholesale-scan
-   * Schedule: Monday 08:10 UTC (weekly) -- the unattended counterpart to
+   * Schedule: Monday 09:00 UTC (weekly) -- the unattended counterpart to
    * scripts/reprice-below-wholesale.ts (ticket #19545). Runs the same
    * read-only scan and posts the violator count, the reprice/delist split,
    * and the top 25 rows to owner blocker #1550 (the reprice-vs-delist
@@ -1085,7 +1085,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/ads-token-health
-   * Schedule: daily, 08:35 UTC. Asks every ad channel with an adapter for its
+   * Schedule: daily, 08:00 UTC. Asks every ad channel with an adapter for its
    * token health (Meta: Graph debug_token), stores the reading in
    * ad_channel_health, and files one owner blocker per channel whose token is
    * invalid or expires inside 14 days. The blocker carries the
@@ -1202,7 +1202,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/ads-audience-sync
-   * Schedule: Sundays 09:20 UTC, after the 09:05 insights restatement
+   * Schedule: Sundays 10:00 UTC, after the 09:05 insights restatement
    * (ticket #16687, plan §9.4, docs/ads-policy.md M8). Builds the buyer and
    * subscriber lists under the consent rule in app/lib/ads/audience-sync-core.ts
    * and replaces the members of "xdipx buyers (exclude)" and "xdipx leads
@@ -1424,7 +1424,7 @@ export function createCronRoutes() {
 
   /**
    * GET|POST /cron/calendar-activate
-   * Schedule: daily, 00:30 UTC.
+   * Schedule: daily, 00:00 UTC.
    *
    * Ticket #20969: activates every general-theme (non-'IG: ') marketing_calendar
    * row still 'planned' once its eventDate arrives. setStatus
@@ -1976,6 +1976,21 @@ export function createCronRoutes() {
         }
       }
 
+      // Step 1.1: file restock crossings the inventory webhook parked in KV
+      // since the last top-of-hour tick, while the hourly crons have Neon awake.
+      let restockFiled = 0
+      try {
+        const { isTopOfHourTick } = await import('../app/lib/neon-quiet.js')
+        if (isTopOfHourTick()) {
+          const { drainRestockSocialQueue } = await import('../app/lib/restock-social-queue.server.js')
+          const r = await drainRestockSocialQueue()
+          restockFiled = r.filed
+          if (r.filed || r.failed) console.log(`[cron:warm] restock queue drained: ${r.filed} filed, ${r.failed} failed`)
+        }
+      } catch (err) {
+        console.warn('[cron:warm] restock queue drain failed:', err)
+      }
+
       // Step 1.5: precompute the homepage payload right after the discovery
       // index is fresh (the payload's rails are built from that index). Direct
       // in-process call — not a fetch — since we're already inside the cron
@@ -2058,6 +2073,7 @@ export function createCronRoutes() {
         ok: true,
         discoveryProducts: discoveryCount,
         discoverySkipped,
+        restockFiled,
         pagesWarmed,
         homepageBytes, homepageRails, homepageWritten,
         storefrontBytes, storefrontRails, storefrontWritten,

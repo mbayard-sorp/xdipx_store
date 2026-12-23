@@ -133,7 +133,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/pricing-audit-prune',
     plane: 'vercel',
-    schedule: '15 7 * * *',
+    schedule: '0 8 * * *',
     periodMinutes: DAILY,
     graceMinutes: 60,
     recorded: true,
@@ -162,7 +162,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/reprice-below-wholesale-scan',
     plane: 'vercel',
-    schedule: '10 8 * * 1',
+    schedule: '0 9 * * 1',
     periodMinutes: WEEKLY,
     graceMinutes: 240,
     recorded: false,
@@ -241,7 +241,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/calendar-activate',
     plane: 'vercel',
-    schedule: '30 0 * * *',
+    schedule: '0 0 * * *',
     periodMinutes: DAILY,
     graceMinutes: 90,
     // KV heartbeat, not a cron_runs row: low-stakes (a missed day just delays
@@ -276,7 +276,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/blocker-list',
     plane: 'vercel',
-    schedule: '30 13 * * *',
+    schedule: '0 14 * * *',
     periodMinutes: DAILY,
     graceMinutes: 60,
     recorded: true,
@@ -332,7 +332,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/discontinued-sweep',
     plane: 'vercel',
-    schedule: '45 23 * * *',
+    schedule: '0 23 * * *',
     periodMinutes: DAILY,
     graceMinutes: 90,
     recorded: true,
@@ -381,7 +381,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/db-backup',
     plane: 'vercel',
-    schedule: '40 4 * * *',
+    schedule: '0 4 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: true,
@@ -396,7 +396,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/db-restore-probe',
     plane: 'vercel',
-    schedule: '10 6 * * *',
+    schedule: '0 6 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: true,
@@ -567,7 +567,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/social-asset-auto-archive',
     plane: 'vercel',
-    schedule: '50 3 * * *',
+    schedule: '0 3 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: false,
@@ -613,7 +613,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/notebook-healthcheck',
     plane: 'vercel',
-    schedule: '41 7 * * *',
+    schedule: '0 8 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: false,
@@ -624,7 +624,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/notebook-zero-day',
     plane: 'vercel',
-    schedule: '40 23 * * *',
+    schedule: '0 23 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: false,
@@ -662,7 +662,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/indexnow-push',
     plane: 'vercel',
-    schedule: '40 4 * * *',
+    schedule: '0 4 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: false,
@@ -673,7 +673,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/seo-daily',
     plane: 'vercel',
-    schedule: '30 12 * * *',
+    schedule: '0 12 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: false,
@@ -684,7 +684,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/neon-burn-watch',
     plane: 'vercel',
-    schedule: '45 12 * * *',
+    schedule: '0 12 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: false,
@@ -695,7 +695,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/conversation-quality-daily',
     plane: 'vercel',
-    schedule: '20 3 * * *',
+    schedule: '0 3 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: true,
@@ -827,7 +827,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/ads-token-health',
     plane: 'vercel',
-    schedule: '35 8 * * *',
+    schedule: '0 8 * * *',
     periodMinutes: DAILY,
     graceMinutes: 120,
     recorded: true,
@@ -857,7 +857,7 @@ export const CRON_EXPECTATIONS: readonly CronExpectation[] = [
   {
     route: '/cron/ads-audience-sync',
     plane: 'vercel',
-    schedule: '20 9 * * 0',
+    schedule: '0 10 * * 0',
     periodMinutes: WEEKLY,
     graceMinutes: 1440,
     recorded: true,
