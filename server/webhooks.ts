@@ -1063,42 +1063,18 @@ async function handleInventoryUpdate(level: ShopifyInventoryLevel): Promise<void
   // This block is purely additive and runs AFTER Klaviyo, so the email
   // behaviour is unchanged; a throw here is caught and acked by
   // runWebhookWork.
-  const sku = product.sku
-  let pricingRationales: (string | null)[] = []
-  if (sku) {
-    const { db } = await import('../app/lib/db.server.js')
-    const { pricingAuditLog } = await import('../db/schema.js')
-    const { and, eq, gte } = await import('drizzle-orm')
-    const rows = await db
-      .select({ rationale: pricingAuditLog.rationale })
-      .from(pricingAuditLog)
-      .where(and(
-        eq(pricingAuditLog.sku, sku),
-        gte(pricingAuditLog.occurredAt, new Date(Date.now() - PRICING_RATIONALE_LOOKBACK_MS)),
-      ))
-      .limit(50)
-    pricingRationales = rows.map(r => r.rationale)
-  }
-
-  const { restockPostExcludeReason } = await import('../app/lib/new-product-social-filter.js')
-  const excludeReason = restockPostExcludeReason({ pricingRationales })
-  if (excludeReason) {
-    console.log(`[webhook:inventory-update] restock social suggestion skipped for ${product.handle}: ${excludeReason}`)
-    return
-  }
-
-  const { fileRestockDigestEntry } = await import('../app/lib/restock-digest.server.js')
-  const { id, created } = await fileRestockDigestEntry({
+  // The digest work reads and writes Neon, so off the :00 tick it is parked in
+  // KV and filed by /cron/warm on the next top-of-hour tick instead of waking
+  // a suspended compute (restock-social-queue.server.ts).
+  const { recordOrQueueRestockSocial } = await import('../app/lib/restock-social-queue.server.js')
+  const queued = await recordOrQueueRestockSocial({
+    sku:       product.sku ?? null,
     handle:    product.handle,
     title:     product.title,
     dealScore: product.dealScore ?? null,
+    at:        new Date().toISOString(),
   })
-  console.log(
-    `[webhook:inventory-update] restock crossing for ${product.handle} ` +
-    (id === 0
-      ? 'could not be recorded in a digest row (see warning above)'
-      : `${created ? 'opened' : 'appended to'} today's digest row #${id}`),
-  )
+  if (queued) console.log(`[webhook:inventory-update] restock crossing for ${product.handle} queued for the :00 tick`)
 }
 
 // ─── Returns: tracking + auto-refund ──────────────────────────────────────

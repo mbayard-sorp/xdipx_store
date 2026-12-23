@@ -7,7 +7,7 @@
  *
  * Data flows loader -> useLoaderData; the clear/dismiss buttons post to the
  * route action via <Form>. "Re-check now" runs the probes on demand rather
- * than waiting for the 13:30 UTC cron, which is what you want right after
+ * than waiting for the 14:00 UTC cron, which is what you want right after
  * doing one of these things.
  */
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from 'react-router'

@@ -32,7 +32,7 @@
   "crons": [
     {
       "path": "/cron/discontinued-sweep",
-      "schedule": "45 23 * * *"
+      "schedule": "0 23 * * *"
     },
     {
       "path": "/cron/profit-summary",
@@ -40,7 +40,7 @@
     },
     {
       "path": "/cron/calendar-activate",
-      "schedule": "30 0 * * *"
+      "schedule": "0 0 * * *"
     },
     {
       "path": "/cron/review-reminders",
@@ -60,7 +60,7 @@
     },
     {
       "path": "/cron/pricing-audit-prune",
-      "schedule": "15 7 * * *"
+      "schedule": "0 8 * * *"
     },
     {
       "path": "/cron/pricing-batch-watchdog",
@@ -68,7 +68,7 @@
     },
     {
       "path": "/cron/reprice-below-wholesale-scan",
-      "schedule": "10 8 * * 1"
+      "schedule": "0 9 * * 1"
     },
     {
       "path": "/cron/import-monitor",
@@ -100,11 +100,11 @@
     },
     {
       "path": "/cron/notebook-healthcheck",
-      "schedule": "41 7 * * *"
+      "schedule": "0 8 * * *"
     },
     {
       "path": "/cron/notebook-zero-day",
-      "schedule": "40 23 * * *"
+      "schedule": "0 23 * * *"
     },
     {
       "path": "/cron/warm",
@@ -124,19 +124,19 @@
     },
     {
       "path": "/cron/indexnow-push",
-      "schedule": "40 4 * * *"
+      "schedule": "0 4 * * *"
     },
     {
       "path": "/cron/seo-daily",
-      "schedule": "30 12 * * *"
+      "schedule": "0 12 * * *"
     },
     {
       "path": "/cron/neon-burn-watch",
-      "schedule": "45 12 * * *"
+      "schedule": "0 12 * * *"
     },
     {
       "path": "/cron/conversation-quality-daily",
-      "schedule": "20 3 * * *"
+      "schedule": "0 3 * * *"
     },
     {
       "path": "/cron/owner-digest",
@@ -144,7 +144,7 @@
     },
     {
       "path": "/cron/blocker-list",
-      "schedule": "30 13 * * *"
+      "schedule": "0 14 * * *"
     },
     {
       "path": "/cron/promo-execute",
@@ -184,7 +184,7 @@
     },
     {
       "path": "/cron/social-asset-auto-archive",
-      "schedule": "50 3 * * *"
+      "schedule": "0 3 * * *"
     },
     {
       "path": "/cron/janitor-sweep",
@@ -192,11 +192,11 @@
     },
     {
       "path": "/cron/db-backup",
-      "schedule": "40 4 * * *"
+      "schedule": "0 4 * * *"
     },
     {
       "path": "/cron/db-restore-probe",
-      "schedule": "10 6 * * *"
+      "schedule": "0 6 * * *"
     },
     {
       "path": "/cron/email-metrics-pull",
@@ -212,7 +212,7 @@
     },
     {
       "path": "/cron/ads-token-health",
-      "schedule": "35 8 * * *"
+      "schedule": "0 8 * * *"
     },
     {
       "path": "/cron/ads-insights",
@@ -220,7 +220,7 @@
     },
     {
       "path": "/cron/ads-audience-sync",
-      "schedule": "20 9 * * 0"
+      "schedule": "0 10 * * 0"
     },
     {
       "path": "/cron/meta-crm-sync",
