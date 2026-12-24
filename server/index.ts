@@ -16,6 +16,7 @@ import { getAdBridgePage } from '../app/lib/ad-bridge.server.js'
 import { getSalesPage } from '../app/lib/sales-page.server.js'
 import { isLeadFunnelSlug } from '../app/lib/lead-funnel.js'
 import { isAdventSalesSlug } from '../app/lib/advent-sales-page.js'
+import { withNeonCaller } from '../app/lib/neon-wake-log.server.js'
 
 const isProduction = process.env['NODE_ENV'] === 'production'
 
@@ -31,6 +32,10 @@ const viteDevServer = isProduction
     )
 
 const app = express()
+
+// ─── Neon wake log: names the route behind each database query ───────────
+// First in the chain so crons, webhooks and page loaders are all covered.
+app.use((req, _res, next) => withNeonCaller(req.method, req.originalUrl, next))
 
 // ─── gzip/brotli-friendly compression for HTML/JSON responses ────────────
 // Static asset handlers below set their own immutable caching; compression

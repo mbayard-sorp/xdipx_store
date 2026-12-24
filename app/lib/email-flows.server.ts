@@ -19,8 +19,9 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from './db.server'
-import { emailContacts, emailFlowRuns, emailListMembers, emailMessages, emailSuppressions } from '../../db/schema'
+import { emailContacts, emailFlowRuns, emailListMembers, emailMessages, emailSuppressions, pipelineSettings } from '../../db/schema'
 import { getPipelineSetting } from './feed-processor.server'
+import { kvGetMemo, kvSet, primeKvMemo } from './kv.server'
 import {
   FLOWS,
   FLOW_IDS,
@@ -37,6 +38,43 @@ import { inhouseSendEnabled, normalizeEmail } from './email-sender.server'
 
 export async function flowEnabled(id: FlowId): Promise<boolean> {
   return (await getPipelineSetting(flowValveKey(id))) === 'true'
+}
+
+const FLOW_SWITCH_L1_SECONDS = 60
+const FLOW_SWITCH_KV_SECONDS = 24 * 3600
+const flowSwitchKey = (id: FlowId) => `email:flow-switch:${id}`
+
+/** Records a switch position, so a flip from /admin/email reaches every instance within a minute. */
+export async function rememberFlowSwitch(id: FlowId, on: boolean): Promise<void> {
+  // Stored as text: a bare `false` is easy to mistake for a missing key.
+  const value = on ? 'on' : 'off'
+  await kvSet(flowSwitchKey(id), value, FLOW_SWITCH_KV_SECONDS)
+  primeKvMemo(flowSwitchKey(id), value)
+}
+
+/**
+ * flowEnabled from KV, for a caller that only wants to know whether to bother.
+ * The restock webhook asks on every crossing, at about :15 past, and a Neon
+ * read there woke the compute just to hear "off". Sending still goes through
+ * the uncached gates in notifyBackInStock. A failed read is not cached: it must
+ * not switch restock emails off for a day.
+ */
+export async function flowEnabledCached(id: FlowId): Promise<boolean> {
+  const hit = await kvGetMemo<string>(flowSwitchKey(id), FLOW_SWITCH_L1_SECONDS)
+  if (hit === 'on' || hit === 'off') return hit === 'on'
+  try {
+    const [row] = await db
+      .select({ value: pipelineSettings.value })
+      .from(pipelineSettings)
+      .where(eq(pipelineSettings.key, flowValveKey(id)))
+      .limit(1)
+    const on = row?.value === 'true'
+    await rememberFlowSwitch(id, on)
+    return on
+  } catch (err) {
+    console.error('[email-flows] flow switch read failed:', id, err)
+    return false
+  }
 }
 
 /** List id → the flow its signups start. Klaviyo list ids, as phase 1 imported them. */

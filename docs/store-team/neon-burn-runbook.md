@@ -48,7 +48,13 @@ tables that were idle the week before as NEW. Check the current reading any time
    not.
 4. **Check for unconditional writes.** An upsert that rewrites identical rows on every run (the
    #2072 bug), or a per-invocation bookkeeping insert, keeps WAL and the compute busy.
-5. **Read-only queries only** while diagnosing. Never run DDL or writes against production.
+5. **Read the wake log.** KV hash `neon:touch:<UTC day>` (kept 14 days, written by
+   `app/lib/neon-wake-log.server.ts`) holds one field per caller per five-minute window:
+   `"14:15|POST /webhooks/inventory-update"` with the value `"14:16:03.181 pipeline_settings"`, the
+   time and the first table touched. A window with nothing in the window before it is a wake, and
+   its earliest value names the cause. Callers prefixed `[local]` or `[preview]` are not production
+   traffic. Reading it costs no Neon query.
+6. **Read-only queries only** while diagnosing. Never run DDL or writes against production.
 
 ## Fixing it
 
