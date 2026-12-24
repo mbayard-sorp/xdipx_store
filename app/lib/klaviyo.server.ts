@@ -66,7 +66,7 @@ async function inhouseFlowHook(op: FlowHookOp): Promise<void> {
       const sender = await import('./email-sender.server')
       await sender.upsertContact({ email: op.email, source: 'waitlist', listIds: [flows.waitlistListId(op.handle)], resubscribe: true })
     } else {
-      if (!(await flows.flowEnabled('back-in-stock'))) return
+      if (!(await flows.flowEnabledCached('back-in-stock'))) return
       const { flowEventProps } = await import('./klaviyo-flows.server')
       const props = await flowEventProps(op.product.handle)
       await flows.notifyBackInStock(

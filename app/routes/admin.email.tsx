@@ -14,7 +14,7 @@ import {
 import { ResponsiveTable } from '~/components/admin/ResponsiveTable'
 import { pushApprovedCampaign, defaultCampaignPushDeps } from '~/lib/klaviyo-campaigns.server'
 import { enqueueCampaign, sendFlowTestEmail, sendTestEmail } from '~/lib/email-sender.server'
-import { flowAdminData, type FlowAdminRow } from '~/lib/email-flows.server'
+import { flowAdminData, rememberFlowSwitch, type FlowAdminRow } from '~/lib/email-flows.server'
 import { flowValveKey, isFlowId } from '~/lib/email-flows'
 import { setPipelineSettingAudited } from '~/lib/settings.server'
 import { KLAVIYO_RETIRED_VALVE, setKlaviyoRetiredOverride } from '~/lib/klaviyo-retire.server'
@@ -121,6 +121,7 @@ export async function action({ request }: ActionFunctionArgs): Promise<AdminEmai
     const on = form.get('on') === 'true'
     if (!isFlowId(flow)) return { ok: false, error: 'bad request' }
     await setPipelineSettingAudited(flowValveKey(flow), on ? 'true' : 'false', 'owner', 'admin.email:flow-toggle')
+    await rememberFlowSwitch(flow, on)
     return { ok: true, message: `${flow} turned ${on ? 'on' : 'off'}.` }
   }
 

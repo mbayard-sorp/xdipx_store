@@ -21,6 +21,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '~/lib/db.server'
 import { homepagePayload } from '../../db/schema'
 import { kvGet, kvSet, kvDel } from '~/lib/kv.server'
+import { isTopOfHourTick } from '~/lib/neon-quiet'
 import { withTimeout } from '~/lib/with-timeout.server'
 import { getDiscoveryRails, getDiscoveryVocab } from '~/lib/discovery.server'
 import { isBelowFeaturedStockFloor } from '~/lib/discovery-rules.server'
@@ -76,6 +77,16 @@ async function neonCopyIsCurrent(variant: 'a' | 'b', version: string, hash: stri
 
 async function rememberNeonCopy(variant: 'a' | 'b', version: string, hash: string): Promise<void> {
   await kvSet(neonHashKey(variant, version), hash, NEON_HASH_TTL_SECONDS).catch(() => {})
+}
+
+/**
+ * The Neon row is only a backstop for a KV miss, so a changed payload waits for
+ * the first tick of the hour, when the hourly crons already have Neon awake.
+ * The hash is not remembered while held, so that tick's warm sees a difference
+ * and writes it. A forced write (rotation, rollback, explicit warm) never waits.
+ */
+export function holdNeonCopy(opts: { force?: boolean }, now: number = Date.now()): boolean {
+  return !opts.force && !isTopOfHourTick(now)
 }
 
 // Per-leg wall-clock budgets — mirror the loader's so a slow upstream can't
@@ -520,6 +531,7 @@ export async function writeHomepagePayloadA(
   // Neon durable row — upsert on (variant, version), skipped when unchanged.
   const hash = payloadContentHash(payload)
   if (await neonCopyIsCurrent('a', HOMEPAGE_PAYLOAD_VERSION, hash)) return true
+  if (holdNeonCopy(opts)) return true
   try {
     await db
       .insert(homepagePayload)
@@ -823,6 +835,7 @@ export async function writeHomepagePayloadB(
 
   const hash = payloadContentHash(payload)
   if (await neonCopyIsCurrent('b', HOMEPAGE_PAYLOAD_B_VERSION, hash)) return true
+  if (holdNeonCopy(opts)) return true
   try {
     await db
       .insert(homepagePayload)

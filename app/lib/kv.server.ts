@@ -269,6 +269,18 @@ export async function kvSetNX(key: string, value: string, exSeconds: number): Pr
   return true
 }
 
+/**
+ * Set one hash field if it is not already there, refreshing the hash's TTL, in
+ * a single round trip. For write-only bookkeeping: with no real KV, or on a KV
+ * error, it does nothing rather than fall back to memory.
+ */
+export async function kvHashSetNX(key: string, field: string, value: string, exSeconds: number): Promise<void> {
+  const kv = await getKV()
+  if (!kv) return
+  try { await kv.pipeline().hsetnx(key, field, value).expire(key, exSeconds).exec() }
+  catch (err) { warnKvFallback('hsetnx', err) }
+}
+
 // ─── Two-tier cache (in-memory L1 + KV L2) ────────────────────────────────
 // Cuts Shopify/Sanity API calls on hot read paths. Short TTLs keep admin
 // changes visible quickly; `invalidateCache(prefix)` lets admin flows bust
