@@ -12,11 +12,18 @@
  * email_suppressions) are written either way, which is what makes the flip
  * safe: Klaviyo stops hearing about new signups, our sender already has them.
  */
-import { getPipelineSetting } from './feed-processor.server'
-
 export const KLAVIYO_RETIRED_VALVE = 'email_klaviyo_retired'
 
 const CACHE_MS = 60_000
+
+/**
+ * KV copy of the valve. Every Klaviyo write asks for it, the restock webhook
+ * among them, and reading Neon each time woke an idle compute. Three things
+ * keep it honest: /admin/email writes through, /cron/warm re-reads the row at
+ * the top of every hour, and a failed read is never stored.
+ */
+const KV_KEY = 'email:klaviyo-retired'
+const KV_TTL_SECONDS = 24 * 60 * 60
 
 /**
  * Klaviyo's reporting endpoints take POST but change nothing, so the method
@@ -52,8 +59,41 @@ export async function klaviyoWritesRetired(now: number = Date.now()): Promise<bo
   // Tests never read the valve: a local .env can point at production.
   if (process.env['NODE_ENV'] === 'test' || !process.env['DATABASE_URL']) return false
   if (cached && now - cached.at < CACHE_MS) return cached.value
-  const value = (await getPipelineSetting(KLAVIYO_RETIRED_VALVE)) === 'true'
-  cached = { value, at: now }
+  const { kvGet } = await import('./kv.server')
+  const hit = await kvGet<string>(KV_KEY)
+  if (hit === 'on' || hit === 'off') {
+    cached = { value: hit === 'on', at: now }
+    return cached.value
+  }
+  try {
+    return await refreshKlaviyoRetired()
+  } catch (err) {
+    // Reads as off, as it always has, but only for this call.
+    console.error('[klaviyo-retire] valve read failed:', err)
+    return false
+  }
+}
+
+/** Records the valve's position, so a flip reaches every instance within a minute. */
+export async function rememberKlaviyoRetired(value: boolean): Promise<void> {
+  const { kvSet } = await import('./kv.server')
+  // Stored as text: a bare `false` is easy to mistake for a missing key.
+  await kvSet(KV_KEY, value ? 'on' : 'off', KV_TTL_SECONDS)
+  cached = { value, at: Date.now() }
+}
+
+/** Re-reads the valve from Neon into KV. Throws when the read fails. */
+export async function refreshKlaviyoRetired(): Promise<boolean> {
+  const { eq } = await import('drizzle-orm')
+  const { db } = await import('./db.server')
+  const { pipelineSettings } = await import('../../db/schema')
+  const [row] = await db
+    .select({ value: pipelineSettings.value })
+    .from(pipelineSettings)
+    .where(eq(pipelineSettings.key, KLAVIYO_RETIRED_VALVE))
+    .limit(1)
+  const value = row?.value === 'true'
+  await rememberKlaviyoRetired(value)
   return value
 }
 

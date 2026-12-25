@@ -117,13 +117,13 @@ describe('getFrequentlyBoughtWith — the PDP cross-sell rail', () => {
 
   // Neon burn fix: one index for the whole table, so crawling 5,000 PDPs costs
   // one Neon read per 6h instead of one per product per cache window.
-  it('caches the whole table as one index on a 6h TTL', async () => {
+  it('caches the whole table as one index on a TTL that outlasts the hourly refresh', async () => {
     h.state.selectRows = [{ handleA: 'lelo-sona-cruise', handleB: 'lube-water-based-4oz', count: 12 }]
     await getFrequentlyBoughtWith('doxy-die-cast-max', 4)
     expect(kvSetMock).toHaveBeenCalledWith(
       'fbt:index:v1',
       { 'lelo-sona-cruise': ['lube-water-based-4oz'], 'lube-water-based-4oz': ['lelo-sona-cruise'] },
-      6 * 60 * 60,
+      8 * 60 * 60,
     )
   })
 

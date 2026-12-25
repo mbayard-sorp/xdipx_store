@@ -45,6 +45,7 @@ import { getBlogPostsForSitemap, getBlogCategories, getAllBlogSeries, getPageLis
 import { getPseoCombosForSitemap } from '~/lib/pseo-combos.server'
 import { getProductImagesForSitemap, getCollectionsForSitemap, getMainMenu, getIndexableProductHandles, type SitemapProductImages, type SitemapCollection } from '~/lib/shopify.server'
 import { db } from '~/lib/db.server'
+import { HOURLY_REFRESHED_TTL_SECONDS } from '~/lib/neon-quiet'
 import { DEAD_VERDICT_STATES } from '~/lib/gsc-index.server'
 import {
   BASE, applyHealth, chunkSegments, epochForCoverageState, isTrustworthyDeadVerdict, keepIndexable, newestLastmod,
@@ -268,7 +269,6 @@ type SitemapNeonInputs = {
 }
 
 const NEON_INPUTS_KEY = 'sitemap:neon-inputs:v1'
-const NEON_INPUTS_TTL_SECONDS = 6 * 60 * 60
 
 async function readSitemapNeonInputs(): Promise<{ inputs: SitemapNeonInputs; complete: boolean }> {
   let complete = true
@@ -308,8 +308,16 @@ export async function getSitemapNeonInputs(): Promise<SitemapNeonInputs> {
     return hit
   }
   const { inputs, complete } = await readSitemapNeonInputs()
-  if (complete) await kvSet(NEON_INPUTS_KEY, inputs, NEON_INPUTS_TTL_SECONDS).catch(() => {})
+  if (complete) await kvSet(NEON_INPUTS_KEY, inputs, HOURLY_REFRESHED_TTL_SECONDS).catch(() => {})
   return inputs
+}
+
+/** Re-reads the inputs into KV on the hour. Throws on a degraded read, leaving the old copy in place. */
+export async function refreshSitemapNeonInputs(): Promise<void> {
+  const { inputs, complete } = await readSitemapNeonInputs()
+  if (!complete) throw new Error('degraded read, not cached')
+  const { kvSet } = await import('~/lib/kv.server')
+  await kvSet(NEON_INPUTS_KEY, inputs, HOURLY_REFRESHED_TTL_SECONDS)
 }
 
 /** Relativize Shopify admin URLs (https://xdipx.com/collections/x → /collections/x). */

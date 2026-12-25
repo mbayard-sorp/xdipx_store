@@ -12,6 +12,7 @@
 
 import { eq, and, asc } from 'drizzle-orm'
 import { db } from '~/lib/db.server'
+import { HOURLY_REFRESHED_TTL_SECONDS } from '~/lib/neon-quiet'
 import { discoveryRules, pipelineSettings } from '../../db/schema'
 import { kvGet, kvSet, kvDel, cached, invalidateCache } from '~/lib/kv.server'
 import { rankSingleRail } from '~/lib/discovery-emma'
@@ -31,11 +32,10 @@ import type { ScoredProduct, DiscoveryState } from '~/types/discovery'
 // ---------------------------------------------------------------------------
 
 const RULES_CACHE_KEY = 'discovery:rules:v1'
-// Six hours, not five minutes. Every writer of an ACTIVE rule busts this key
-// (bustBothCaches below), so the TTL only bounds a lost delete. At five minutes
-// every 15-minute /cron/warm tick missed the cache and woke Neon for a list
-// that changes a few times a month.
-const RULES_TTL_SECONDS = 6 * 60 * 60
+// Every writer of an ACTIVE rule busts this key (bustBothCaches below), and
+// hourly-neon-work.server.ts re-reads it at :00 every six hours, so a lost
+// delete is bounded by that. The TTL only has to outlast the refresh.
+const RULES_TTL_SECONDS = HOURLY_REFRESHED_TTL_SECONDS
 
 // ---------------------------------------------------------------------------
 // Async: rule reads
@@ -45,7 +45,10 @@ const RULES_TTL_SECONDS = 6 * 60 * 60
 export async function getActiveDiscoveryRules(): Promise<DiscoveryRule[]> {
   const cached = await kvGet<DiscoveryRule[]>(RULES_CACHE_KEY)
   if (cached && Array.isArray(cached)) return cached
+  return readActiveRulesIntoCache()
+}
 
+async function readActiveRulesIntoCache(): Promise<DiscoveryRule[]> {
   const rows = await db
     .select()
     .from(discoveryRules)
@@ -80,6 +83,10 @@ const INVENTORY_MIN_CACHE_TTL = RULES_TTL_SECONDS // the admin save busts it, li
 export async function getInventoryMin(): Promise<number> {
   const cached = await kvGet<number>(INVENTORY_MIN_CACHE_KEY)
   if (typeof cached === 'number') return cached
+  return readInventoryMinIntoCache()
+}
+
+async function readInventoryMinIntoCache(): Promise<number> {
   const row = await db
     .select({ value: pipelineSettings.value })
     .from(pipelineSettings)
@@ -94,6 +101,11 @@ export async function getInventoryMin(): Promise<number> {
 // ---------------------------------------------------------------------------
 // Async: cache invalidation
 // ---------------------------------------------------------------------------
+
+/** Re-reads both keys from Neon on the hour. Throws when a query fails, leaving the old copies in place. */
+export async function refreshDiscoveryRulesCache(): Promise<void> {
+  await Promise.all([readActiveRulesIntoCache(), readInventoryMinIntoCache()])
+}
 
 export async function invalidateDiscoveryRulesCache(): Promise<void> {
   await kvDel(RULES_CACHE_KEY)

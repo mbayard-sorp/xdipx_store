@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db } from '~/lib/db.server'
 import { pdpDialVotes, pdpProductVotes } from '../../db/schema'
 import { cached, invalidateCache, kvDel, kvGetMemo, kvSet, primeKvMemo, KV_KEYS } from '~/lib/kv.server'
+import { HOURLY_REFRESHED_TTL_SECONDS } from '~/lib/neon-quiet'
 
 export interface DialAggregate {
   agreePct: number
@@ -94,10 +95,9 @@ export interface ProductVoteAggregate {
  * Neon burn fix (owner direction 2026-11-27). This used to cache one KV entry
  * per product for 5 minutes, so crawlers walking ~5,000 PDPs queried Neon on
  * almost every render and kept the compute awake. pdp_product_votes is tiny,
- * so the whole table is now one KV index read once per PRODUCT_VOTE_INDEX_TTL;
- * castProductVote busts it.
+ * so the whole table is now one KV index, refreshed on the hour every six hours
+ * (hourly-neon-work.server.ts); castProductVote busts it.
  */
-const PRODUCT_VOTE_INDEX_TTL = 6 * 60 * 60
 const PRODUCT_VOTE_INDEX_MEMO = 300
 
 type ProductVoteIndex = Record<string, { agrees: number; disagrees: number }>
@@ -106,23 +106,28 @@ async function getProductVoteIndex(): Promise<ProductVoteIndex | null> {
   const hit = await kvGetMemo<ProductVoteIndex>(KV_KEYS.productVoteIndex, PRODUCT_VOTE_INDEX_MEMO)
   if (hit && typeof hit === 'object') return hit
   try {
-    const rows = await db
-      .select({
-        id:        pdpProductVotes.shopifyProductId,
-        agrees:    sql<number>`sum(case when ${pdpProductVotes.vote} > 0 then 1 else 0 end)`.mapWith(Number),
-        disagrees: sql<number>`sum(case when ${pdpProductVotes.vote} < 0 then 1 else 0 end)`.mapWith(Number),
-      })
-      .from(pdpProductVotes)
-      .groupBy(pdpProductVotes.shopifyProductId)
-    const index: ProductVoteIndex = {}
-    for (const r of rows) index[r.id] = { agrees: r.agrees ?? 0, disagrees: r.disagrees ?? 0 }
-    await kvSet(KV_KEYS.productVoteIndex, index, PRODUCT_VOTE_INDEX_TTL).catch(() => {})
-    primeKvMemo(KV_KEYS.productVoteIndex, index)
-    return index
+    return await refreshProductVoteIndex()
   } catch (err) {
     console.error('[dial-votes] product vote index query failed:', err)
     return null
   }
+}
+
+/** Re-reads the table into KV. Throws when the query fails, leaving the old copy in place. */
+export async function refreshProductVoteIndex(): Promise<ProductVoteIndex> {
+  const rows = await db
+    .select({
+      id:        pdpProductVotes.shopifyProductId,
+      agrees:    sql<number>`sum(case when ${pdpProductVotes.vote} > 0 then 1 else 0 end)`.mapWith(Number),
+      disagrees: sql<number>`sum(case when ${pdpProductVotes.vote} < 0 then 1 else 0 end)`.mapWith(Number),
+    })
+    .from(pdpProductVotes)
+    .groupBy(pdpProductVotes.shopifyProductId)
+  const index: ProductVoteIndex = {}
+  for (const r of rows) index[r.id] = { agrees: r.agrees ?? 0, disagrees: r.disagrees ?? 0 }
+  await kvSet(KV_KEYS.productVoteIndex, index, HOURLY_REFRESHED_TTL_SECONDS).catch(() => {})
+  primeKvMemo(KV_KEYS.productVoteIndex, index)
+  return index
 }
 
 /** Returns {agrees, disagrees, agreePct} for the product's aggregate vote. */

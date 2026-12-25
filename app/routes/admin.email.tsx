@@ -17,7 +17,7 @@ import { enqueueCampaign, sendFlowTestEmail, sendTestEmail } from '~/lib/email-s
 import { flowAdminData, rememberFlowSwitch, type FlowAdminRow } from '~/lib/email-flows.server'
 import { flowValveKey, isFlowId } from '~/lib/email-flows'
 import { setPipelineSettingAudited } from '~/lib/settings.server'
-import { KLAVIYO_RETIRED_VALVE, setKlaviyoRetiredOverride } from '~/lib/klaviyo-retire.server'
+import { KLAVIYO_RETIRED_VALVE, rememberKlaviyoRetired } from '~/lib/klaviyo-retire.server'
 import { getPipelineSetting } from '~/lib/feed-processor.server'
 
 export const meta: MetaFunction = () => [{ title: 'Email - xdipx Admin' }]
@@ -128,9 +128,8 @@ export async function action({ request }: ActionFunctionArgs): Promise<AdminEmai
   if (intent === 'klaviyo-retire') {
     const on = form.get('on') === 'true'
     await setPipelineSettingAudited(KLAVIYO_RETIRED_VALVE, on ? 'true' : 'false', 'owner', 'admin.email:klaviyo-retire')
-    // Drop this instance's cached read so the flip applies here at once;
-    // other instances pick it up within a minute.
-    setKlaviyoRetiredOverride(null)
+    // Applies here at once; other instances pick it up within a minute.
+    await rememberKlaviyoRetired(on)
     return { ok: true, message: on ? 'Klaviyo writes stopped.' : 'Klaviyo writes resumed.' }
   }
 

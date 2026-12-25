@@ -198,7 +198,7 @@ export async function logApiTokens(entry: TokenLogEntry): Promise<void> {
     // insert, so a row-write failure below cannot also drop this spend from the
     // gate (#5051). Both are best-effort.
     await bumpTeamSpendCounters(entry.feature, cost)
-    await insertTokenRow({
+    const row: ApiTokenLogInsert = {
       feature:             entry.feature,
       model:               entry.model,
       source:              entry.source,
@@ -213,11 +213,26 @@ export async function logApiTokens(entry: TokenLogEntry): Promise<void> {
       cacheReadTokens:     cacheRead,
       requestCount:        entry.requestCount        ?? 1,
       estCostUsd:          String(cost),
-    })
+    }
+    const { parkTokenRow } = await import('./token-log-queue.server')
+    if (await parkTokenRow(row)) return
+    await insertTokenRow(row)
   } catch (err) {
     console.error('[token-log] best-effort write failed (ignored):', err)
     await recordTokenWriteFailure()
   }
+}
+
+/** Write the rows parkTokenRow held since the last hour. Called on the :00 tick. */
+export async function fileParkedTokenRows(): Promise<number> {
+  const { drainParkedTokenRows } = await import('./token-log-queue.server')
+  const { filed, dropped } = await drainParkedTokenRows(async (rows) => {
+    const { db } = await import('./db.server')
+    const { apiTokenLog } = await import('../../db/schema')
+    await db.insert(apiTokenLog).values(rows.map(r => ({ ...r, sku: clampSku(r.sku) })))
+  })
+  for (let i = 0; i < dropped; i++) await recordTokenWriteFailure()
+  return filed
 }
 
 /**
