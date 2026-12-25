@@ -314,6 +314,8 @@ extend freely — additions need a slug, problem, and target query):
 | 40 | what-to-say-when-a-sex-toy-you-were-given-doesnt-work | A partner gave the reader a sex toy. They said thank you and meant it about the gesture, then used it and found the object wrong for them: too strong, in the wrong place, the wrong category of sensation, or simply uncomfortable. Two things separate this from disliking a toy they chose. They did not choose it, so there is no reasoning of their own to debug and no way to read what the giver was aiming at, and the gift arrived finished with a person attached, so "I do not like it" parses as a verdict on the chooser rather than a fact about an object. The polite yes is the cheapest move on the night and gets more expensive every week it stands, so the toy goes in a drawer, the giver believes it landed and plans the next one on that basis, and neither of them can raise it without reopening the yes † | "my partner gave me a sex toy I don't like what do I say" |
 | 41 | how-do-you-ask-for-a-sex-toy-as-a-gift | The reader has already settled the wanting and picked the object. The stall is the ASK. Saying it out loud converts a private want into a request someone else has to fund, shop for and interpret, and it arrives attached to an occasion (a birthday, a shared wish list, a family gift exchange) where the reader controls neither who hears it nor what gets inferred from it. Asking also hands over the choosing, so the reader risks receiving the wrong object and then owing the polite yes. The usual moves all make it worse: hinting transfers the whole interpretation job to someone with no vocabulary for the category, "anything from that site" is a request for a surprise, and quietly buying it alone solves the object and leaves the sentence unsaid | "how do I ask for a sex toy as a gift" |
 
+| 42 | how-do-you-keep-a-sex-toy-private-in-someone-elses-house | The reader is staying several days in someone else's home and already owns a toy they use at home without difficulty. What breaks is everything AROUND the toy: no lock on the bedroom door, no private bin, no way to charge it without a cable someone will see, a shared bathroom they cannot occupy for long, and walls they have not calibrated. Both of the usual moves cost them the week: bring nothing and stay keyed up and resentful, or bring everything and spend the stay running a logistics operation. The question underneath is not how to hide it, it is whether wanting a private twenty minutes during a week of constant company is allowed at all | "how do I use a sex toy when staying at someone else's house" |
+
 † = health-adjacent; the "worth seeing a clinician if…" line, with its tier, is mandatory (see above).
 
 **When no writable row remains (added 2026-10-28, #18359).** The bank ran fully dry on 2026-10-27:
@@ -469,6 +471,48 @@ in its own sentence, say the others are history-independent in so many words, an
 for heavy or continuing bleeding, severe pain, or a toy that cannot be removed (bleeding then comes out of the
 "soon" tier entirely so the two cannot conflict). Filed as suggestion #22591; third occurrence of the #21314
 class.
+
+Row 42 is the eighth (authored by content run 2325, 2026-12-25, serving calendar row "The Week Between:
+Comfort Does Not Clock Out for the Holidays", Dec 21 to 27, whose own brief is the permission pillar for a week
+that is full of family and short on privacy, deliberately not a sales push). By that run the bank was spent for
+the SEVENTH time: rows 1-14, 16-24, 27, 28 and 30-41 all had published posts, rows 25, 26 and 29 are retired,
+row 15 is still parked, and the `seoContentBrief` queue held no brief at all, in any category and at any status.
+Row 42 targets the DESTINATION problem, which no row covered: the reader has already bought the toy and already
+travels with it, and the obstacle is four days in a house whose infrastructure is not theirs. It is distinct from
+row 30 and the published `can-you-travel-with-a-sex-toy` (the airport, security, batteries and packing, which
+ends at the departure gate), from retired row 29 and the published `how-do-you-store-sex-toys-discreetly`
+(long-term storage in the reader's OWN home), from row 9 and `when-vibration-feels-like-too-much-noise` (noise
+and shared walls as a standing condition of where they live), and from the published
+`will-anyone-know-i-ordered-a-sex-toy` (the order, the box and the card statement, which ends when the parcel
+lands). Those are about getting it, keeping it, or living with it at home; row 42 is about four days somewhere
+else. `check-slug-precheck.ts` returned slug-free, `check-topic-collision.ts` was clean against 20 prior posts on
+heading, title and shared-embed surfaces, and `check-self-consistency.ts` cross-post pass was clean against all
+145 published posts. It is NOT a † row, but it touches cleaning in a shared bathroom, so the clinician line with
+its explicit tier is mandatory under the 2026-08-03 rule above rather than under the dagger.
+
+Three findings from this row worth carrying forward, because each one cost gate cycles or nearly shipped a defect:
+
+- **A first candidate died at cross-category topic selection, which is the 2026-10-13 rule earning its place.**
+  The run's first pick, "is it normal to want solo sex but not partnered sex", collided with the published
+  `wellness-basics` post `is-it-normal-to-have-more-solo-sex-than-partnered-sex`, which already carries that
+  whole answer down to the ratio framing. Neither `check-slug-precheck.ts` nor `check-fresh-language.ts` would
+  have caught it, because both are category-scoped. A grep of published slugs across every category did, before
+  any prose existed.
+- **`check-topic-collision.ts` cannot see a shared embed on a Real Talk post at all.** Its `minSharedEmbeds`
+  option defaults to 2 (`app/lib/topic-collision.ts`), and §8B caps Real Talk at exactly ONE `blogProductEmbed`,
+  so the embed signal is structurally dead for this entire category no matter what the post embeds. Run 2325's
+  embed, `le-wand-classique-petite-wand-massager`, is also embedded by the published real-talk post
+  `will-anyone-know-i-ordered-a-sex-toy` (2026-11-24), which sat at position 3 of the checker's own 20-post
+  retrieval window and was still not reported. Found by hand instead; the two posts now cross-link rather than
+  compete. Second occurrence of the class after run 2004's colorway finding above, where the same checker missed
+  the same kind of overlap for a different reason, and filed as a `code` row.
+- **Repairs kept leaving pointers behind, and one of them was a safety defect.** Three cycles lost time to
+  pronouns and cross-references orphaned by a cut ("wrap it" reading as the job rather than the toy, an "it" with
+  nothing ahead of it, "that post" naming no post). The worst was a routing error the repair itself introduced:
+  the pharmacist paragraph told readers to use the vaginal and vulval band "below" when that band sits directly
+  ABOVE it, so a reader with burning plus discharge could have landed in the least urgent band. Both gates caught
+  it independently. After any cut inside or beside a tiered safety block, re-read every pointer in place rather
+  than trusting the surrounding prose to still aim where it did.
 
 A COVERED row (15, 25, 26, 29) is not a permanent dead entry: retire it by
 striking it from the working rotation once a genuinely distinct angle is found or the cluster is
