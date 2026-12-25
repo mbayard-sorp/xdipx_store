@@ -1,6 +1,7 @@
 import { db } from '~/lib/db.server'
 import { productCopurchase } from '../../db/schema'
 import { invalidateCache, kvDel, kvGetMemo, kvSet, primeKvMemo, KV_KEYS } from '~/lib/kv.server'
+import { HOURLY_REFRESHED_TTL_SECONDS } from '~/lib/neon-quiet'
 import { getProductByHandle, getProductsByTag } from '~/lib/shopify.server'
 
 /**
@@ -8,10 +9,10 @@ import { getProductByHandle, getProductsByTag } from '~/lib/shopify.server'
  * entry per handle, so the first render of each of ~5,000 products in every
  * cache window queried Neon. Crawlers walk the catalog continuously, which
  * kept the compute awake. product_copurchase is tiny (tens of rows), so the
- * whole table now lives in one KV index: one Neon read per INDEX_TTL_SECONDS
- * for the entire catalog. The order webhook busts it when it writes a pair.
+ * whole table now lives in one KV index for the entire
+ * catalog, refreshed on the hour every six hours (hourly-neon-work.server.ts).
+ * The order webhook busts it when it writes a pair.
  */
-const INDEX_TTL_SECONDS = 6 * 60 * 60
 const INDEX_MEMO_SECONDS = 300
 
 /** handle -> co-purchased handles, most frequent first. */
@@ -37,22 +38,27 @@ async function getCopurchaseIndex(): Promise<CopurchaseIndex | null> {
   const hit = await kvGetMemo<CopurchaseIndex>(KV_KEYS.fbtIndex, INDEX_MEMO_SECONDS)
   if (hit && typeof hit === 'object') return hit
   try {
-    const rows = await db
-      .select({
-        handleA: productCopurchase.handleA,
-        handleB: productCopurchase.handleB,
-        count:   productCopurchase.count,
-      })
-      .from(productCopurchase)
-    const index = buildCopurchaseIndex(rows)
-    await kvSet(KV_KEYS.fbtIndex, index, INDEX_TTL_SECONDS).catch(() => {})
-    primeKvMemo(KV_KEYS.fbtIndex, index)
-    return index
+    return await refreshCopurchaseIndex()
   } catch (err) {
     // Never cache a failure: the next request should retry the query.
     console.error('[recommendations] copurchase index query failed:', err)
     return null
   }
+}
+
+/** Re-reads the table into KV. Throws when the query fails, leaving the old copy in place. */
+export async function refreshCopurchaseIndex(): Promise<CopurchaseIndex> {
+  const rows = await db
+    .select({
+      handleA: productCopurchase.handleA,
+      handleB: productCopurchase.handleB,
+      count:   productCopurchase.count,
+    })
+    .from(productCopurchase)
+  const index = buildCopurchaseIndex(rows)
+  await kvSet(KV_KEYS.fbtIndex, index, HOURLY_REFRESHED_TTL_SECONDS).catch(() => {})
+  primeKvMemo(KV_KEYS.fbtIndex, index)
+  return index
 }
 
 /** Call after writing product_copurchase so the next PDP render sees the new pair. */

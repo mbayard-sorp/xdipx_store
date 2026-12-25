@@ -62,6 +62,12 @@ Prefer, in order: skip the work when nothing changed (content hash, `IS DISTINCT
 the read in KV including the empty answer, move the job onto a quarter-hour minute, lower its
 cadence, move bookkeeping from a Neon row to a KV heartbeat. Ship it as a normal PR on the ticket.
 
+Work that can wait goes to the top of the hour, when the hourly crons already have the compute
+awake. `app/lib/hourly-neon-work.server.ts` runs there from `/cron/warm`: it files the spend rows
+Emma's storefront lines parked in KV, re-reads the switches the webhooks check, and refreshes the
+six-hour caches before they lapse. A new slow-changing cache that a page or a webhook reads belongs
+in that file, with `HOURLY_REFRESHED_TTL_SECONDS` as its TTL.
+
 ## Never do these
 
 - Do not change the Neon autoscaling range, the suspend timeout, or the plan. Those are owner-only

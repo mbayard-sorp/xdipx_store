@@ -44,7 +44,7 @@ describe('product vote index', () => {
     expect(await getProductVoteAggregate('gid://p/1')).toEqual({ agrees: 3, disagrees: 1, agreePct: 75 })
     expect(await getProductVoteAggregate('gid://p/2')).toEqual({ agrees: 0, disagrees: 0, agreePct: 0 })
     expect(groupBy).toHaveBeenCalledTimes(1)
-    expect(kvSet).toHaveBeenCalledWith('dial:product-agg:index:v1', expect.anything(), 6 * 60 * 60)
+    expect(kvSet).toHaveBeenCalledWith('dial:product-agg:index:v1', expect.anything(), 8 * 60 * 60)
   })
 
   it('a vote busts the index so the next read is fresh', async () => {

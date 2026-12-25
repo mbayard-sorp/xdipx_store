@@ -281,6 +281,37 @@ export async function kvHashSetNX(key: string, field: string, value: string, exS
   catch (err) { warnKvFallback('hsetnx', err) }
 }
 
+/**
+ * Append to a KV list and refresh its TTL, atomically. Returns false when the
+ * value was not stored (no real KV, or a KV error), so the caller can take its
+ * slower path: a queue kept in one instance's memory would just be lost.
+ */
+export async function kvListPush(key: string, value: unknown, exSeconds: number): Promise<boolean> {
+  const kv = await getKV()
+  if (!kv) return false
+  try {
+    await kv.multi().rpush(key, value).expire(key, exSeconds).exec()
+    return true
+  } catch (err) {
+    warnKvFallback('rpush', err)
+    return false
+  }
+}
+
+/** The oldest `max` entries of a list, left in place. Empty with no KV or on an error. */
+export async function kvListRead<T>(key: string, max: number): Promise<T[]> {
+  const kv = await getKV()
+  if (!kv) return []
+  try { return await kv.lrange<T>(key, 0, max - 1) }
+  catch (err) { warnKvFallback('lrange', err); return [] }
+}
+
+/** Drop the oldest `count` entries. Throws on failure: the caller would otherwise process them twice unaware. */
+export async function kvListTrimHead(key: string, count: number): Promise<void> {
+  const kv = await getKV()
+  if (kv) await kv.ltrim(key, count, -1)
+}
+
 // ─── Two-tier cache (in-memory L1 + KV L2) ────────────────────────────────
 // Cuts Shopify/Sanity API calls on hot read paths. Short TTLs keep admin
 // changes visible quickly; `invalidateCache(prefix)` lets admin flows bust

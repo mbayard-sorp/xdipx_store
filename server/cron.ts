@@ -1948,6 +1948,22 @@ export function createCronRoutes() {
       // missed delivery, a KV eviction of the flag).
       let discoveryCount = 0
       let discoverySkipped: string | null = null
+
+      // Step 0.5: Neon work parked for the top of the hour (Emma's spend rows,
+      // caches about to lapse). First, because the rebuild below takes minutes
+      // and the other hourly crons have the compute awake right now.
+      let hourly: Record<string, unknown> | null = null
+      try {
+        const { isTopOfHourTick } = await import('../app/lib/neon-quiet.js')
+        if (isTopOfHourTick()) {
+          const { runHourlyNeonWork } = await import('../app/lib/hourly-neon-work.server.js')
+          hourly = { ...(await runHourlyNeonWork()) }
+          console.log(`[cron:warm] hourly Neon work: ${JSON.stringify(hourly)}`)
+        }
+      } catch (err) {
+        console.warn('[cron:warm] hourly Neon work failed:', err)
+      }
+
       if (baseUrl && cronSecret) {
         const { isDiscoveryIndexDirty, getDiscoveryIndexAgeMs, shouldRebuildDiscoveryIndex } =
           await import('../app/lib/discovery.server.js')
@@ -2075,6 +2091,7 @@ export function createCronRoutes() {
         discoveryProducts: discoveryCount,
         discoverySkipped,
         restockFiled,
+        hourly,
         pagesWarmed,
         homepageBytes, homepageRails, homepageWritten,
         storefrontBytes, storefrontRails, storefrontWritten,

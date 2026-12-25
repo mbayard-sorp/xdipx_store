@@ -52,6 +52,18 @@ export async function rememberFlowSwitch(id: FlowId, on: boolean): Promise<void>
   primeKvMemo(flowSwitchKey(id), value)
 }
 
+/** Re-reads the switch from Neon into KV. Throws when the read fails, so an outage is never stored as "off". */
+export async function refreshFlowSwitch(id: FlowId): Promise<boolean> {
+  const [row] = await db
+    .select({ value: pipelineSettings.value })
+    .from(pipelineSettings)
+    .where(eq(pipelineSettings.key, flowValveKey(id)))
+    .limit(1)
+  const on = row?.value === 'true'
+  await rememberFlowSwitch(id, on)
+  return on
+}
+
 /**
  * flowEnabled from KV, for a caller that only wants to know whether to bother.
  * The restock webhook asks on every crossing, at about :15 past, and a Neon
@@ -63,14 +75,7 @@ export async function flowEnabledCached(id: FlowId): Promise<boolean> {
   const hit = await kvGetMemo<string>(flowSwitchKey(id), FLOW_SWITCH_L1_SECONDS)
   if (hit === 'on' || hit === 'off') return hit === 'on'
   try {
-    const [row] = await db
-      .select({ value: pipelineSettings.value })
-      .from(pipelineSettings)
-      .where(eq(pipelineSettings.key, flowValveKey(id)))
-      .limit(1)
-    const on = row?.value === 'true'
-    await rememberFlowSwitch(id, on)
-    return on
+    return await refreshFlowSwitch(id)
   } catch (err) {
     console.error('[email-flows] flow switch read failed:', id, err)
     return false

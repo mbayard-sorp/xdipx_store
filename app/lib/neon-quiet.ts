@@ -9,6 +9,13 @@
  * jobs share that one tick, so a quiet hour costs one Neon wake instead of four.
  */
 
+/**
+ * TTL for a KV copy that hourly-neon-work.server.ts refreshes at :00 every six
+ * hours. Longer than the refresh interval on purpose: a TTL that merely matched
+ * it would lapse at a random minute and wake Neon from a page request.
+ */
+export const HOURLY_REFRESHED_TTL_SECONDS = 8 * 60 * 60
+
 /** The `skipped` value a handler answers with when it stood down for this reason. */
 export const OFF_TICK_SKIP = 'off-tick'
 
