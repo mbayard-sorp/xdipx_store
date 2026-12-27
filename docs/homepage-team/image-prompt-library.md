@@ -213,6 +213,16 @@ property, never all of them; the packshot is the third resort, never the second.
 
 **Keepers:**
 
+- Head-to-head of `the-classic-round-butt-plug` and `me-you-us-onyx-silicone-anal-beads`, post
+  `butt-plug-vs-anal-beads` (content run 2331), sincere staging, both products in one frame.
+  cast: none. **Keeper method:** trim each bare packshot (plug `98749B.jpg`, beads `91180B.jpg`), set
+  them side by side on a white 1200x900 canvas, pass that as `--ref-image` (a data URI works), and open
+  the prompt with "Keep the two black products in the reference image exactly as they are ... only
+  replace the white background and the lighting". **Reject:** a prompt that re-describes the shapes
+  from scratch turned the round bulb into a pointed teardrop and added beads. The plug's moulded
+  wordmark is on the real product, so keep it: removing it fails the fidelity check on `brandMark`.
+  Avoid the word "glow" in prompts, `check-hero-embed-match.ts` reads it as the Glow on the Go wand.
+
 - Dual-Stimulation Womanizer Blend Rabbit Vibrator Vibrant Blue
   (`womanizer-blend-vibrant-blue`), `comparisons` category, sincere staging, single product only
   (no second-product accent prop — see note below), post
