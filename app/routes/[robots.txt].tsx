@@ -14,13 +14,24 @@
 // client no longer calls it (routeDiscovery is `initial` in
 // react-router.config.ts), but the server still answers it and Googlebot
 // still has ~1,767 of these URLs queued, so it needs the robots.txt rule too.
+//
+// NEVER block something a public page requests while it loads. Googlebot
+// renders the page and obeys robots.txt for those requests too: a blocked
+// fetcher.load fails, React Router sends the failure to the error boundary,
+// and Google indexes "Something went sideways" in place of the page. That made
+// product pages read as duplicates of the homepage (found 2026-12-28). So the
+// load-time endpoints are allowed back out of /api/ (longest rule wins), and
+// there is no /*.data rule, because fetchers request /<path>.data.
 const DISALLOW = [
+  'Allow: /api/cart',
+  'Allow: /api/session',
+  'Allow: /api/emma-',
+  'Allow: /api/discovery',
   'Disallow: /admin',
   'Disallow: /account',
   'Disallow: /api/',
   'Disallow: /cron/',
   'Disallow: /mcp/',
-  'Disallow: /*.data',
   'Disallow: /__manifest',
   // Answered lube picker states are noindex and canonical to /lube; this stops the crawl spend too.
   'Disallow: /lube?',
