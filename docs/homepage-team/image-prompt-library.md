@@ -223,6 +223,18 @@ property, never all of them; the packshot is the third resort, never the second.
   wordmark is on the real product, so keep it: removing it fails the fidelity check on `brandMark`.
   Avoid the word "glow" in prompts, `check-hero-embed-match.ts` reads it as the Glow on the Go wand.
 
+- App-Controlled Solace Thrusting Masturbator (`solace-thrusting-masturbator`), `guides`, post
+  `how-do-you-choose-a-stroker` (content run 2319, 2026-12-23). **Reject:** two Atlas
+  `seedream-4.5-edit` rounds (4 candidates) from clean packshot `89119B.jpg`, `--run-id 2319
+  --feature content-blog`. All four misspelled the engraved LOVENSE wordmark; the first round also
+  turned the sleeve into a cloth tube or changed the body shape, the second rendered a saturated
+  coral ground despite the hardened ground language. **Keeper:** local composite of `89119B.jpg`
+  (border flood-fill cutout, flat `#FFE6DD`, soft offset shadow, 1200x900) →
+  `image-1168313e95f7b987658743ebd348bc4b403a547a-1200x900-png`. **Precedent:** for Solace, skip
+  generation and composite the packshot. Two checker traps: a prompt clause that starts with "no"
+  is dropped before name matching, and the title needs "app-controlled" plus "Solace" present while
+  "thrusting" must stay out of the alt (spec-claim check).
+
 - Dual-Stimulation Womanizer Blend Rabbit Vibrator Vibrant Blue
   (`womanizer-blend-vibrant-blue`), `comparisons` category, sincere staging, single product only
   (no second-product accent prop — see note below), post
@@ -2969,3 +2981,12 @@ cast: sofia
 - **Lesson (stranger bleed):** "turned toward an unseen person off-frame" makes the model draw that person at the frame edge in 4 of 6 candidates. Say "looking at a point just past the camera's left shoulder" and name "nobody else in frame" from round 1.
 - **Lesson (checker collision):** the first upload failed `check-hero-embed-match.ts` because the prompt's "true real-world size" and "mouth" matched `zero-tolerance-real-mouth-stroker-with-dvd`. Re-uploaded the same file with "true size" and "lips just beginning to part"; those two phrases are the only difference between the generating prompt and the stored `imagePrompt`. Avoid "real" and "mouth" in prompts for this post family.
 - **Alt:** A woman in her late 20s with long dark waves, in a plain white crew-neck tee, holds a hot pink Together Toy Spark On The Go mini wand vibrator upright in one hand at chest height while her free hand lifts open at her side, eyes up toward someone just out of frame and brow slightly drawn, about to tell a friend that the gift they chose did not work for her, in bright window light against a white wall
+
+## Notebook §0-H keeper (not health-adjacent, sincere with a wry edge, TRUE scale): content run 2325, "How Do You Keep a Sex Toy Private When You're Staying at Someone Else's House?"
+
+`[cast: vivian]` `blogPost-how-do-you-keep-a-sex-toy-private-in-someone-elses-house` (`real-talk`). "Which one?" row adapted to bring-it-or-leave-it: Le Wand Classique Petite (`le-wand-classique-petite-wand-massager`, plate `96378B.jpg`) upright in the fingers of one hand, other palm open and empty at the same height, eyes toward the empty palm, spare guest room with a narrow bed, half-packed coral overnight bag and the door ajar. Asset `image-c448a51af1003657fb9fb2dea9faa275c1892c7c-1200x900-png`, 4:3, `atlas/seedream-4.5-edit` composite rung, anatomy gate PASS (8/8). Route: `--cast vivian --feature content-blog --run-id 2325 --label-tolerant`, same `--prompt` repeated on upload.
+cast: vivian
+- **Casting:** `vivian` (caller-fixed; last ran 2074, outside the 5-window whatever the unlogged 12-22 gift-post hero was). No `editorialPhoto`: "plain white crew-neck, high round neckline, no necklace" named explicitly and it held.
+- **Rounds:** two rounds of 3. Round 1 rejected: broad grin to camera (c1, c3) and saturated salmon-peach wall (c2). Round 2 kept c1.
+- **Lesson:** "coral-soft plaster wall" renders salmon on this set; "almost white with only the faintest pink blush ... never salmon, never peach" fixed it (leaves a faint pink smudge on one side wall). "not smiling, no teeth, lips closed and pressed to one side" turns the grin into a wry half-smile. The bag is a setting object outside the §0-H "architecture or surface" wording, used on the caller's brief because it carries the post.
+- **Checker false positives (not reworded):** `check-hero-embed-match.ts` exits 1, matching `rouge-leather-plain-wrist-cuffs-with-accessories` ("plain", "wrist") and `screaming-o-soft-touch-rechargeable-bullets-purple` ("touch") on a correct hero.
