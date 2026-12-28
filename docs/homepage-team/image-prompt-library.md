@@ -213,6 +213,18 @@ property, never all of them; the packshot is the third resort, never the second.
 
 **Keepers:**
 
+- App-Controlled Solace Thrusting Masturbator (`solace-thrusting-masturbator`), `guides`, post
+  `how-do-you-choose-a-stroker` (content run 2319, 2026-12-23). **Reject:** two Atlas
+  `seedream-4.5-edit` rounds (4 candidates) from clean packshot `89119B.jpg`, `--run-id 2319
+  --feature content-blog`. All four misspelled the engraved LOVENSE wordmark; the first round also
+  turned the sleeve into a cloth tube or changed the body shape, the second rendered a saturated
+  coral ground despite the hardened ground language. **Keeper:** local composite of `89119B.jpg`
+  (border flood-fill cutout, flat `#FFE6DD`, soft offset shadow, 1200x900) →
+  `image-1168313e95f7b987658743ebd348bc4b403a547a-1200x900-png`. **Precedent:** for Solace, skip
+  generation and composite the packshot. Two checker traps: a prompt clause that starts with "no"
+  is dropped before name matching, and the title needs "app-controlled" plus "Solace" present while
+  "thrusting" must stay out of the alt (spec-claim check).
+
 - Dual-Stimulation Womanizer Blend Rabbit Vibrator Vibrant Blue
   (`womanizer-blend-vibrant-blue`), `comparisons` category, sincere staging, single product only
   (no second-product accent prop — see note below), post
