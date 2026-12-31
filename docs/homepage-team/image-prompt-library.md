@@ -2990,3 +2990,19 @@ cast: vivian
 - **Rounds:** two rounds of 3. Round 1 rejected: broad grin to camera (c1, c3) and saturated salmon-peach wall (c2). Round 2 kept c1.
 - **Lesson:** "coral-soft plaster wall" renders salmon on this set; "almost white with only the faintest pink blush ... never salmon, never peach" fixed it (leaves a faint pink smudge on one side wall). "not smiling, no teeth, lips closed and pressed to one side" turns the grin into a wry half-smile. The bag is a setting object outside the §0-H "architecture or surface" wording, used on the caller's brief because it carries the post.
 - **Checker false positives (not reworded):** `check-hero-embed-match.ts` exits 1, matching `rouge-leather-plain-wrist-cuffs-with-accessories` ("plain", "wrist") and `screaming-o-soft-touch-rechargeable-bullets-purple` ("touch") on a correct hero.
+
+### §0-P keeper, content run 2343 (2026-12-31), clear glass, `care`
+
+`how-do-you-care-for-glass-and-metal-sex-toys`, subject `clarity-utopian-mystique-glass-dildo`, sincere staging,
+cast: none. Asset `image-def6fe22ee8a3ac270d54f272b45f7d0aac70bfd-1200x900-png`.
+
+- **Keeper method:** crop the bare packshot `96543B.jpg`, rotate it about 62 degrees, multiply it onto a 1200x900
+  `#FFE6DD` canvas (multiply keeps the glass see-through), pass that canvas as `--ref-image` (data URI), and ask the
+  model to change only light and surface ("identical outline, the same gentle S-shaped curve ... Do not straighten
+  it"). Light lift after generation: sharp `linear(0.8, 255*0.2)`, resize to 1200x900.
+- **Reject (packshot as plain ref, 4 candidates):** the model straightened the S-curve and turned the long middle
+  bead into a round ball, or added a second ball. The fidelity gate passed one of these and failed another on
+  `silhouette: drift`, so compare the curve by eye.
+- **Traps:** a PNG at 2304x1728 gets HTTP 413 from the remote vision gate, so resize first. "tapered" makes
+  `check-hero-embed-match.ts` name `me-you-us-tapered-bullet`, and "glass" in the alt fails the spec-claim check
+  (keep the full product title in the prompt, leave "glass" out of the title mention in the alt).
