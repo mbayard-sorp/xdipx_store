@@ -316,6 +316,8 @@ extend freely — additions need a slug, problem, and target query):
 
 | 42 | how-do-you-keep-a-sex-toy-private-in-someone-elses-house | The reader is staying several days in someone else's home and already owns a toy they use at home without difficulty. What breaks is everything AROUND the toy: no lock on the bedroom door, no private bin, no way to charge it without a cable someone will see, a shared bathroom they cannot occupy for long, and walls they have not calibrated. Both of the usual moves cost them the week: bring nothing and stay keyed up and resentful, or bring everything and spend the stay running a logistics operation. The question underneath is not how to hide it, it is whether wanting a private twenty minutes during a week of constant company is allowed at all | "how do I use a sex toy when staying at someone else's house" |
 
+| 43 | whats-a-realistic-new-years-resolution-for-your-sex-life | The reader decides this is the year they fix their sex life and writes a resolution: more often, be more adventurous, finally have the conversation, learn to finish a different way, buy the thing in the open tab. The instrument is wrong twice over. It grades an OUTCOME they do not directly control, where a gym resolution grades an action they do, and it usually bundles four or five changes at once, so even a good month cannot say which one mattered and a bad one gets read as a verdict on the whole category. An ordinary gap then reads as a number missed rather than as a Tuesday, the programme is abandoned without anyone announcing it, and the reader is left with the original dissatisfaction plus a second disappointment on top. The resolution is worth keeping; what has to change is what it measures: one action, stated plainly, with no count, no streak and no date by which it should have worked † | "what is a realistic new year's resolution for your sex life" |
+
 † = health-adjacent; the "worth seeing a clinician if…" line, with its tier, is mandatory (see above).
 
 **When no writable row remains (added 2026-10-28, #18359).** The bank ran fully dry on 2026-10-27:
@@ -351,6 +353,21 @@ apart.
 `check-topic-collision.ts` was clean against 20 prior posts on heading, title and shared-embed
 surfaces, and `check-self-consistency.ts` cross-post pass was clean against all 112 published
 posts.
+
+Row 43 is the fifth (authored by content run 2346, 2027-01-01, serving calendar row 64, the
+Dec 28 to Jan 3 "No Resolution Required: Wanting Pleasure Without the January Script" window,
+whose brief leads with the permission pillar). By that run the bank was spent for the fourth
+time: rows 1-14, 16-24, 27, 28 and 30-42 all had published posts, rows 25, 26 and 29 are retired,
+row 15 is still parked, and the `seoContentBrief` queue held ZERO queued and ZERO drafted briefs,
+so neither the primary nor the secondary topic source had anything to offer. Row 43 targets the
+resolution AS AN INSTRUMENT, which no row covered. It is distinct from row 23
+(`is-scheduling-sex-a-good-idea`, which concludes a booked evening DOES work when the problem is
+that nobody starts, and which the post links to rather than re-running), from row 32 (frequency
+comparison against a half-heard number), from row 19 (the long-term rut), and from the published
+`does-using-a-sex-toy-count-as-self-care` (a reason that has to deliver can be taken away). Those
+are all about what the reader measures against; row 43 is about the measuring instrument itself,
+outcome targets and bundled changes. `check-topic-collision.ts` was clean against 20 prior posts
+and `check-self-consistency.ts`'s cross-post pass clean against all 152 published posts.
 
 Row 38 is the fifth (authored by content run 2130, 2026-11-20). By that run the bank was spent for
 the fourth time: rows 1-14, 16-24, 27, 28 and 30-37 all had published posts, rows 25, 26 and 29 are
