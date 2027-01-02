@@ -2990,3 +2990,12 @@ cast: vivian
 - **Rounds:** two rounds of 3. Round 1 rejected: broad grin to camera (c1, c3) and saturated salmon-peach wall (c2). Round 2 kept c1.
 - **Lesson:** "coral-soft plaster wall" renders salmon on this set; "almost white with only the faintest pink blush ... never salmon, never peach" fixed it (leaves a faint pink smudge on one side wall). "not smiling, no teeth, lips closed and pressed to one side" turns the grin into a wry half-smile. The bag is a setting object outside the §0-H "architecture or surface" wording, used on the caller's brief because it carries the post.
 - **Checker false positives (not reworded):** `check-hero-embed-match.ts` exits 1, matching `rouge-leather-plain-wrist-cuffs-with-accessories` ("plain", "wrist") and `screaming-o-soft-touch-rechargeable-bullets-purple` ("touch") on a correct hero.
+
+## Notebook §0-P keeper — content run 2349, "Can You Use a Sex Toy in the Shower?"
+
+`cast: none`, `care`. pjur Original concentrated silicone lube (`original-concentrated-silicone-personal-lubricant-3-4-oz`),
+label-heavy, so no `--ref-image` generation. Keeper = product-free water-beading plate (`atlas/seedream-4.5`,
+`--feature content-blog --run-id 2349`, prompt stored on the post) plus a local sharp composite of the real packshot
+(flood-fill cutout, contact shadow, short reflection, cap award sticker painted out, backdrop lifted to `#FFE6DD`).
+Asset `image-13061e8a43efcd3973a736f19359a45f9e790e0a-1200x900-png`. **Checker trap:** "pure white" in the prompt
+false-matches `exsens-pure-personal-lubricant`; write "bright white".
